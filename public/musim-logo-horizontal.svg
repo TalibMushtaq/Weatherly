@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 120">
+  <g transform="translate(10,10) scale(0.625)">
+    <circle cx="90" cy="55" r="26" fill="#C6432A"/>
+    <path d="M10,138 L48,50 L90,100 L132,50 L150,138 Z" fill="#C6432A"/>
+  </g>
+  <text x="130" y="78" font-family="'Space Grotesk', sans-serif" font-weight="700" font-size="52" letter-spacing="0.5">
+    <tspan fill="#C6432A">M</tspan><tspan fill="#16130E">ūsim</tspan>
+  </text>
+</svg>

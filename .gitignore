@@ -1,0 +1,17 @@
+# environment
+.env
+.env.local
+.env.*.local
+
+# dependencies
+node_modules/
+
+# build
+.next/
+out/
+
+# database
+data/
+
+# debug
+npm-debug.log*
