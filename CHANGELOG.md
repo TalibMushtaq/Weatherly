@@ -1,5 +1,18 @@
 # Changelog
 
+## [2026-08-23] - Implement Phase 11 & 12 Frontend components and integration
+**What changed:**
+- Created modular layout components: `WeatherCard` (Task 11.2), `Forecast` (Task 11.3), `Conditions` (Task 11.4), `LocationSearch` (Task 11.5), `LocationList` (Task 11.6), and `Settings`.
+- Created telemetry `SourceData` panel (Task 12.1) displaying canonical stats, latencies, status dots, and styled JSON code telemetry blocks.
+- Wired design tokens into `app/globals.css` (Task 11.1) and loaded `Space Grotesk`, `Inter`, and `IBM Plex Mono` Google Fonts via `app/layout.tsx`.
+- Implemented unit conversion helpers (celsiusToFahrenheit, kmhToMph, kmToMiles, uvLabel) in `lib/weather/units.ts` (Task 11.9) with test suite.
+- Wrote SSR-safe localStorage client state manager in `lib/client/storage.ts` (Task 11.8).
+- Assembled orchestration view in `app/page.tsx` (Task 11.7) handling active location fetching, mock weather advisories, settings state, and dynamic CSS condition palette classes.
+- Added POST `/api/locations` route to resolve and insert location candidates on user search-selection.
+
+**Why:** Satisfies Phase 11 & 12 implementation goals, enabling Mūsim's visual presentation and telemetry observation screens.
+**Impact:** Client-side functionality is fully complete. `pnpm build` and `pnpm tsc --noEmit` build correctly with zero errors. All 73 tests pass.
+
 ## [2026-08-23] - Add Phase 10 scheduled workers with global overlap guard
 **What changed:** Made `refresh_runs.location_id` nullable (`lib/db/schema.ts` + migration `drizzle/20260823075646_nullable_refresh_run_location`). Created `workers/weather-refresh.ts` (due-location batch refresh; worker-level guard row with `locationId: null`, always completed in `finally`; per-location failure isolation) and `workers/cleanup.ts` (stale-location deactivation, snapshot/run retention). Updated `findInProgressRefreshRun` in `lib/db/queries.ts` to match only `location_id IS NULL` rows and read `WEATHER_REFRESH_INTERVAL_HOURS` instead of a hardcoded 12h window; added `listLocations`, `deactivateStaleLocations`, `deleteOldSnapshots`, `deleteOldRefreshRuns` (`deleteOldRefreshRuns` only removes runs where `completed_at IS NOT NULL`). Added `weather:refresh` / `weather:cleanup` package scripts via `tsx --env-file=.env`.
 **Why:** Keeps active locations fresh without requests (plan §42); `--env-file=.env` is required because tsx does not auto-load `.env` like `next dev`, and without it keyed providers were silently disabled during cron runs.

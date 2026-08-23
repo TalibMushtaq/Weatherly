@@ -1,0 +1,21 @@
+
+> musim-scaffold@0.1.0 dev
+> next dev
+
+⚠ Port 3000 is in use by process 357361, using available port 3001 instead.
+▲ Next.js 16.3.2 (Turbopack)
+- Local:         http://localhost:3001
+- Network:       http://10.241.122.1:3001
+- Environments: .env
+✓ Ready in 292ms
+✓ Running next.config.ts took 19ms
+⨯ Another next dev server is already running.
+
+- Local:        http://localhost:3000
+- PID:          357361
+- Dir:          /home/daartalib/Projects/Musim/musim
+- Log:          .next/dev/logs/next-development.log
+
+You can access the existing server at http://localhost:3000,
+or run kill 357361 to stop it and start a new one.
+[?25h
