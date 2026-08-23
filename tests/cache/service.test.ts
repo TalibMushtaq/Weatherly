@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getWeather, getWeatherWithStatus, invalidate } from "./service";
-import { weatherMemoryCache } from "./memory";
+import { getWeather, getWeatherWithStatus, invalidate } from "@/lib/cache/service";
+import { weatherMemoryCache } from "@/lib/cache/memory";
 import * as collector from "@/lib/weather/collector";
 import * as queries from "@/lib/db/queries";
 import { CURRENT_SCHEMA_VERSION } from "@/lib/weather/types";

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { weatherApiProvider } from "./weatherapi";
+import { weatherApiProvider } from "@/lib/providers/weatherapi";
 
 const SAMPLE_RESPONSE = {
   location: {

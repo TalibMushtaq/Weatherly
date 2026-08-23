@@ -5,7 +5,7 @@ import {
   WEATHER_API,
   getCondition,
   type MusimCondition,
-} from "./conditions";
+} from "@/lib/weather/conditions";
 
 const VALID_CONDITIONS: MusimCondition[] = [
   "clear",

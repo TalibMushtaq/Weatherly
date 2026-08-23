@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { openMeteoProvider } from "./open-meteo";
+import { openMeteoProvider } from "@/lib/providers/open-meteo";
 
 const SAMPLE_RESPONSE = {
   current: {

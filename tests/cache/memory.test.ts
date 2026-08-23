@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LRUCache } from "./memory";
+import { LRUCache } from "@/lib/cache/memory";
 
 describe("LRUCache", () => {
   it("set then get returns the value", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { getWeather, getSourceData } from "./service";
+import { getWeather, getSourceData } from "@/lib/weather/service";
 import { getWeatherWithStatus } from "@/lib/cache/service";
 import * as queries from "@/lib/db/queries";
 import { activateLocation } from "@/lib/locations/service";
@@ -279,7 +279,7 @@ describe("weather service", () => {
 
   describe("requestRefresh", () => {
     it("wraps the collector refresh", async () => {
-      const { requestRefresh } = await import("./service");
+      const { requestRefresh } = await import("@/lib/weather/service");
       vi.mocked(collector.refresh).mockResolvedValue();
 
       await requestRefresh("tokyo-jp");

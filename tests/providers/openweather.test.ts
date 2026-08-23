@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { openWeatherProvider } from "./openweather";
+import { openWeatherProvider } from "@/lib/providers/openweather";
 
 const SAMPLE_CURRENT = {
   main: { temp: 19.2, feels_like: 18.5, humidity: 48, pressure: 1017 },

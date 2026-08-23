@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { mergeWeather, computeDayConfidence } from "./merge";
-import type { NormalizedWeather } from "./types";
+import { mergeWeather, computeDayConfidence } from "@/lib/weather/merge";
+import type { NormalizedWeather } from "@/lib/weather/types";
 
 type PartialWeather = Omit<NormalizedWeather, "sources" | "confidence">;
 

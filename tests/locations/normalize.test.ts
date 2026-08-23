@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toLocationKey } from "./normalize";
+import { toLocationKey } from "@/lib/locations/normalize";
 
 describe("toLocationKey", () => {
   it("produces basic case", () => {

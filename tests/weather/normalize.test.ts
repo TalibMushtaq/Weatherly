@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeWeather } from "./normalize";
+import { normalizeWeather } from "@/lib/weather/normalize";
 import type { ProviderWeather } from "@/lib/providers/types";
 
 const LOCATION = {
