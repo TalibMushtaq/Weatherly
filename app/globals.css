@@ -400,3 +400,68 @@ body {
   .settings-grid { grid-template-columns: 1fr; }
   .provider-grid { grid-template-columns: 1fr; }
 }
+
+/* Mobile: sidebar becomes a fixed bottom tab bar, main goes full-width */
+@media (max-width: 768px) {
+  .app { display: block; }
+
+  .sidebar {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    z-index: 40;
+  }
+
+  /* Collapse brand to just the logo mark */
+  .brand { margin-bottom: 0; padding: 0 6px 0 0; font-size: 0; gap: 0; }
+  .brand svg { width: 24px; height: 24px; }
+
+  .nav-group { display: flex; flex: 1; justify-content: space-around; gap: 2px; margin-bottom: 0; }
+
+  .nav-item {
+    flex-direction: column;
+    gap: 3px;
+    width: auto;
+    font-size: 9.5px;
+    padding: 6px 8px;
+    border-left: none;
+    margin-bottom: 0;
+  }
+  .nav-item svg { width: 20px; height: 20px; }
+
+  .sidebar-foot { display: none; }
+
+  /* Full-width content with room cleared above the bottom bar */
+  .main { max-width: none; padding: 20px 16px calc(88px + env(safe-area-inset-bottom)); }
+  .topbar h1 { font-size: 23px; }
+  .search-field { width: 100%; max-width: 260px; }
+
+  /* Scroll the 8-day strip horizontally instead of crushing cards */
+  .day-cards {
+    grid-template-columns: repeat(8, minmax(92px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 8px;
+    scroll-snap-type: x proximity;
+  }
+  .day-card { scroll-snap-align: start; }
+
+  .hero-card { min-height: 300px; padding: 20px; }
+  .hero-body svg { width: 110px; height: 110px; }
+  .hero-temp { font-size: 58px; }
+  .hero-temp sup { font-size: 22px; }
+
+  .resolved-grid { grid-template-columns: repeat(2, 1fr); }
+  .modal-overlay { padding: 12px; }
+}
+
+@media (max-width: 420px) {
+  .loc-grid { grid-template-columns: 1fr; }
+}
