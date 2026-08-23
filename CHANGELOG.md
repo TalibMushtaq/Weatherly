@@ -1,5 +1,23 @@
 # Changelog
 
+## [2026-08-23] - Fix "Unknown" condition labels, temperature decimal precision, and duplicated degree symbols
+**What changed:**
+- `lib/weather/conditions.ts`: added WeatherAPI code 1039 ("Smog" → fog family) and a `MUSIM_LABELS` canonical-label map; `getCondition()`'s fallback now returns `{ code: "clear", label: MUSIM_LABELS.clear }` instead of the literal string `"Unknown"`.
+- `lib/weather/merge.ts`: merged condition labels are now derived from the majority-voted code via `labelForCode()` (falling back to `MUSIM_LABELS`) in both `mergeWeather().current` and `mergeDaily()`, instead of copying `partials[0]`/`entries[0]` verbatim. Added `roundTo1Decimal()` and applied it to merged `temperatureC`, `feelsLikeC`, `temperatureMaxC`, and `temperatureMinC`.
+- `lib/weather/units.ts`: extracted `tempValue()` (bare number per unit) out of `formatTemp()`.
+- `app/page.tsx` and `app/day/[id]/page.tsx`: hero temp, feels-like, day-card temps, and modal hero now render `tempValue()` + a separate `°`/`<sup>` instead of `formatTemp()` plus another degree/unit.
+- Tests: extended `tests/weather/conditions.test.ts` (fallback label regression, 1039 mapping) and `tests/weather/merge.test.ts` (label follows winning code, one-decimal cap).
+- Ops: cleared stale rows from the `weather_cache` SQLite table and restarted the dev server so the in-memory cache repopulates with corrected payloads.
+
+**Why:** WeatherAPI returned an unmapped condition code (1039) for Tokyo, whose fallback label `"Unknown"` was copied verbatim into every current/daily entry by `mergeWeather`, so the whole UI displayed "unknown" for weather labels; provider medians also produced long floats (e.g. `30.315°C`) on all Celsius displays; and pages that rendered `formatTemp()` alongside their own `°`/unit markup showed values like `33.3°C°C`.
+**Impact:** Affects all consumers of `/api/weather` and every screen rendering condition labels or temperatures (`app/page.tsx`, `app/day/[id]/page.tsx`). Cached payloads created before this fix contain the old labels until each location's next refresh or manual cache clear. Precipitation probability and wind speed keep full precision.
+**Follow-ups:** Other unmapped provider codes still fall back to the generic "Clear" label; if more appear, extend the provider maps rather than relying on the fallback.
+
+## [2026-08-23] - Fix mobile view rendering
+**What changed:** Added a `max-width: 768px` breakpoint in `app/globals.css` that converts `.sidebar` into a fixed bottom tab bar (brand collapsed to logo mark, icon+label nav items, `.sidebar-foot` hidden), makes `.main` full-width with safe-area-aware padding, turns `.day-cards` into a horizontally scrollable snap strip, and scales down hero card/temperature sizing. Added a `max-width: 420px` breakpoint collapsing `.loc-grid` to one column.
+**Why:** The shell had no mobile layout at all — the fixed 232px sidebar plus 48px main padding consumed nearly the entire viewport on phones, crushing content and causing horizontal overflow, so pages appeared broken/unloaded on mobile.
+**Impact:** CSS-only change (`app/globals.css`); desktop/tablet layouts unchanged (the existing 1100px query still applies). Bottom bar respects `env(safe-area-inset-bottom)` for notched devices.
+
 ## [2026-08-23] - Implement Phase 11 & 12 Frontend components and integration
 **What changed:**
 - Created modular layout components: `WeatherCard` (Task 11.2), `Forecast` (Task 11.3), `Conditions` (Task 11.4), `LocationSearch` (Task 11.5), `LocationList` (Task 11.6), and `Settings`.

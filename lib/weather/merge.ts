@@ -1,5 +1,6 @@
 import type { NormalizedWeather } from "./types";
 import { CURRENT_SCHEMA_VERSION } from "./types";
+import { MUSIM_LABELS, type MusimCondition } from "./conditions";
 
 type PartialWeather = Omit<NormalizedWeather, "sources" | "confidence"> & {
   sources?: NormalizedWeather["sources"];
@@ -12,6 +13,23 @@ function median(values: number[]): number {
     return (sorted[mid - 1] + sorted[mid]) / 2;
   }
   return sorted[mid];
+}
+
+// Medians of two provider values can produce long floats (e.g. (30.3+30.33)/2 = 30.315);
+// cap precision at one decimal so temperature displays stay clean across every consumer
+function roundTo1Decimal(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+// The merged label must belong to the winning code: taking entries[0]'s label lets a
+// single provider's unmapped-condition fallback ("Unknown") leak into the whole payload
+// Condition codes are plain strings in NormalizedWeather; the cast is safe because
+// every producer derives codes from getCondition(), which only emits MusimConditions
+function labelForCode(
+  code: string,
+  candidates: Array<{ code: string; label: string }>
+): string {
+  return candidates.find((c) => c.code === code)?.label ?? MUSIM_LABELS[code as MusimCondition];
 }
 
 function majorityVote<T>(values: T[]): T {
@@ -73,10 +91,16 @@ function mergeDaily(
 
     merged.push({
       date,
-      temperatureMaxC: median(temps),
-      temperatureMinC: median(minTemps),
+      temperatureMaxC: roundTo1Decimal(median(temps)),
+      temperatureMinC: roundTo1Decimal(median(minTemps)),
       precipitationProbability: median(precips),
-      condition: { code: majorityVote(conditions), label: entries[0].day.condition.label },
+      condition: {
+        code: majorityVote(conditions),
+        label: labelForCode(
+          majorityVote(conditions),
+          entries.map((e) => e.day.condition)
+        ),
+      },
       sunrise: entries[0].day.sunrise,
       sunset: entries[0].day.sunset,
     });
@@ -101,8 +125,8 @@ export function mergeWeather(
   const succeededCount = partials.length;
 
   const current = {
-    temperatureC: median(partials.map((p) => p.current.temperatureC)),
-    feelsLikeC: median(partials.map((p) => p.current.feelsLikeC)),
+    temperatureC: roundTo1Decimal(median(partials.map((p) => p.current.temperatureC))),
+    feelsLikeC: roundTo1Decimal(median(partials.map((p) => p.current.feelsLikeC))),
     humidity: median(partials.map((p) => p.current.humidity)),
     pressureHpa: median(partials.map((p) => p.current.pressureHpa)),
     visibilityKm: median(partials.map((p) => p.current.visibilityKm)),
@@ -115,7 +139,10 @@ export function mergeWeather(
     },
     condition: {
       code: majorityVote(partials.map((p) => p.current.condition.code)),
-      label: partials[0].current.condition.label,
+      label: labelForCode(
+        majorityVote(partials.map((p) => p.current.condition.code)),
+        partials.map((p) => p.current.condition)
+      ),
     },
   };
 

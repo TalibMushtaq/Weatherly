@@ -71,6 +71,30 @@ describe("mergeWeather", () => {
     expect(result.current.condition.code).toBe("clear");
   });
 
+  it("merged label comes from the winning code, not the first provider", () => {
+    // Regression: label used to be partials[0]'s verbatim, so one provider's
+    // unmapped-condition fallback ("Unknown") leaked into the merged payload
+    const p1 = makePartial({ current: { ...makePartial().current, condition: { code: "clear", label: "Unknown" } } });
+    const p2 = makePartial({ current: { ...makePartial().current, condition: { code: "rain", label: "Rain" } } });
+    const p3 = makePartial({ current: { ...makePartial().current, condition: { code: "rain", label: "Light rain" } } });
+    const result = mergeWeather([p1, p2, p3]);
+    expect(result.current.condition.code).toBe("rain");
+    expect(result.current.condition.label).toBe("Rain");
+  });
+
+  it("merged temperatures are capped at one decimal place", () => {
+    const p1 = makePartial({ daily: [
+      { date: "2026-08-23", temperatureMinC: 14.2, temperatureMaxC: 22.3, precipitationProbability: 0, condition: { code: "clear", label: "Clear" }, sunrise: "06:12", sunset: "16:38" },
+    ]});
+    const p2 = makePartial({ daily: [
+      { date: "2026-08-23", temperatureMinC: 14.4, temperatureMaxC: 22.35, precipitationProbability: 10, condition: { code: "partly_cloudy", label: "Partly cloudy" }, sunrise: "06:12", sunset: "16:38" },
+    ]});
+    const result = mergeWeather([p1, p2]);
+    expect(result.daily[0].temperatureMaxC).toBeCloseTo(22.3, 5);
+    expect(Number(result.daily[0].temperatureMaxC.toFixed(1))).toBe(result.daily[0].temperatureMaxC);
+    expect(Number(result.daily[0].temperatureMinC.toFixed(1))).toBe(result.daily[0].temperatureMinC);
+  });
+
   it("UV index prefers best coverage provider (max)", () => {
     const p1 = makePartial({ current: { ...makePartial().current, uvIndex: 4 } });
     const p2 = makePartial({ current: { ...makePartial().current, uvIndex: 6 } });

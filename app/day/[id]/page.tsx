@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAppState } from "@/components/AppState";
 import { CONDITION_ICON_COLOR, ConditionIcon } from "@/lib/weather/icons";
 import type { ConditionCode } from "@/lib/weather/icons";
-import { formatTemp } from "@/lib/weather/units";
+import { tempValue } from "@/lib/weather/units";
 
 function formatTime(utcStr: string, timezone: string): string {
   try {
@@ -78,8 +78,9 @@ export default function DayDetailPage({ params }: { params: Promise<{ id: string
           <div className="modal-hero">
             <ConditionIcon code={conditionCode} color={iconColor} size={100} />
             <div>
-              <div className="mh-temp">{formatTemp(day.temperatureMaxC, tempUnit)}<sup>°{tempUnit}</sup></div>
-              <div className="mh-feels">Low of {formatTemp(day.temperatureMinC, tempUnit)}°</div>
+            {/* tempValue returns the bare number; formatTemp would double the °/unit with the <sup> below */}
+            <div className="mh-temp">{tempValue(day.temperatureMaxC, tempUnit)}<sup>°{tempUnit}</sup></div>
+            <div className="mh-feels">Low of {tempValue(day.temperatureMinC, tempUnit)}°</div>
             </div>
           </div>
           

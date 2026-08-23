@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useAppState } from "@/components/AppState";
 import { CONDITION_ICON_COLOR, CONDITION_PALETTE, ConditionIcon } from "@/lib/weather/icons";
 import type { ConditionCode } from "@/lib/weather/icons";
-import { formatTemp, formatWind, uvLabel } from "@/lib/weather/units";
+import { tempValue, formatWind, uvLabel } from "@/lib/weather/units";
 
 function formatTime(utcStr: string, timezone: string): string {
   try {
@@ -123,11 +123,12 @@ export default function ForecastPage() {
           <div className="hero-body">
             <ConditionIcon code={conditionCode} color={iconColor} size={150} />
             <div className="hero-temps">
+              {/* tempValue returns the bare number; formatTemp would double the °/unit with the <sup> below */}
               <div className="hero-temp">
-                {formatTemp(activeForecast.temperatureMaxC, tempUnit)}<sup>°{tempUnit}</sup>
+                {tempValue(activeForecast.temperatureMaxC, tempUnit)}<sup>°{tempUnit}</sup>
               </div>
               <div className="hero-feels">
-                Feels like {formatTemp(activeForecast.temperatureMinC, tempUnit)}°
+                Feels like {tempValue(activeForecast.temperatureMinC, tempUnit)}°
               </div>
               {hasAlerts && (
                 <div className="hero-alert">
@@ -167,7 +168,7 @@ export default function ForecastPage() {
             <a key={day.date} href={`/day/${daily.indexOf(day)}`} className="day-card">
               <div className="d">{formatDayLabel(day.date, location.timezone)}</div>
               <ConditionIcon code={code} color={color} size={38} />
-              <div className="t">{formatTemp(day.temperatureMaxC, tempUnit)}°</div>
+              <div className="t">{tempValue(day.temperatureMaxC, tempUnit)}°</div>
               <div className="c">{day.condition.label}</div>
             </a>
           );

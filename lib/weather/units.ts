@@ -21,8 +21,13 @@ export function kmToMiles(km: number): number {
 export type TempUnit = 'C' | 'F';
 export type WindUnit = 'kmh' | 'mph';
 
+/** Numeric temperature in the requested unit, without the degree symbol — for layouts that render ° separately */
+export function tempValue(c: number, unit: TempUnit): number {
+  return unit === 'F' ? celsiusToFahrenheit(c) : c;
+}
+
 export function formatTemp(c: number, unit: TempUnit): string {
-  return unit === 'F' ? `${celsiusToFahrenheit(c)}°F` : `${c}°C`;
+  return `${tempValue(c, unit)}°${unit}`;
 }
 
 export function formatWind(kmh: number, unit: WindUnit): string {

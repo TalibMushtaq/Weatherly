@@ -59,9 +59,16 @@ describe("condition mappings", () => {
     expect(getCondition("weatherapi", 1087).code).toBe("thunderstorm");
   });
 
-  it("getCondition falls back to clear for unknown codes", () => {
-    expect(getCondition("open-meteo", 99999).code).toBe("clear");
-    expect(getCondition("openweather", 99999).code).toBe("clear");
-    expect(getCondition("weatherapi", 99999).code).toBe("clear");
+  it("getCondition falls back to clear with a canonical label for unknown codes", () => {
+    // Regression: the fallback used to be label "Unknown", which rendered verbatim in the UI
+    expect(getCondition("open-meteo", 99999)).toEqual({ code: "clear", label: "Clear" });
+    expect(getCondition("openweather", 99999).label).not.toBe("Unknown");
+    expect(getCondition("weatherapi", 99999).label).not.toBe("Unknown");
+  });
+
+  it("getCondition maps WeatherAPI smog (observed unmapped code) to the fog family", () => {
+    const mapping = getCondition("weatherapi", 1039);
+    expect(mapping.code).toBe("fog");
+    expect(mapping.label).toBe("Smog");
   });
 });

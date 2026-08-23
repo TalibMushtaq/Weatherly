@@ -119,6 +119,8 @@ export const WEATHER_API: Record<number, ConditionMapping> = {
   1006: { code: "cloudy", label: "Cloudy" },
   1009: { code: "cloudy", label: "Overcast" },
   1030: { code: "fog", label: "Mist" },
+  // Observed in production for Tokyo (2026-08-23): unmapped codes rendered "Unknown" everywhere
+  1039: { code: "fog", label: "Smog" },
   1063: { code: "rain", label: "Patchy rain possible" },
   1066: { code: "snow", label: "Patchy snow possible" },
   1069: { code: "snow", label: "Patchy sleet possible" },
@@ -163,6 +165,21 @@ export const WEATHER_API: Record<number, ConditionMapping> = {
   1282: { code: "thunderstorm", label: "Moderate or heavy snow with thunder" },
 };
 
+// Canonical display label per Musim condition. Used as the fallback so an
+// unmapped provider code never renders the literal string "Unknown" in the UI.
+export const MUSIM_LABELS: Record<MusimCondition, string> = {
+  clear: "Clear",
+  partly_cloudy: "Partly cloudy",
+  cloudy: "Cloudy",
+  fog: "Fog",
+  rain: "Rain",
+  heavy_rain: "Heavy rain",
+  snow: "Snow",
+  heavy_snow: "Heavy snow",
+  thunderstorm: "Thunderstorm",
+  windy: "Windy",
+};
+
 export function getCondition(
   provider: "open-meteo" | "openweather" | "weatherapi",
   code: number
@@ -174,5 +191,7 @@ export function getCondition(
         ? OPEN_WEATHER
         : WEATHER_API;
 
-  return map[code] ?? { code: "clear", label: "Unknown" };
+  // Fall back to the canonical label instead of "Unknown": a missing mapping
+  // (e.g. WeatherAPI's transient codes) still reads as a sensible condition
+  return map[code] ?? { code: "clear", label: MUSIM_LABELS.clear };
 }
