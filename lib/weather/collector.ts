@@ -87,16 +87,26 @@ export async function refresh(locationKey: string): Promise<void> {
     const providerName = settled?.provider ?? "unknown";
     const latencyMs = settled?.latencyMs ?? 0;
     const success = settled?.success ?? false;
+    const errorMessage =
+      settled && !settled.success ? (settled as { error?: string }).error ?? null : null;
 
     insertProviderSnapshot({
       locationId: location.id,
       provider: providerName,
       success,
-      errorMessage: settled && !settled.success ? (settled as { error?: string }).error ?? null : null,
+      errorMessage,
       latencyMs,
       rawData: settled && settled.success ? JSON.stringify(settled.data) : null,
       fetchedAt: new Date().toISOString(),
     });
+
+    // Operator-facing refresh trace; consumed by the scheduled worker's run output
+    console.log(
+      `[weather] provider=${providerName} ` +
+        (success
+          ? `success latency=${latencyMs}ms`
+          : `failed latency=${latencyMs}ms${errorMessage ? ` error=${errorMessage}` : ""}`)
+    );
 
     if (settled?.success && settled.data) {
       successes.push(settled);
@@ -116,6 +126,8 @@ export async function refresh(locationKey: string): Promise<void> {
 
   const partials = successes.map((s) => normalizeWeather(s.data, locationRow, s.latencyMs));
   const merged = mergeWeather(partials);
+
+  console.log(`[weather] merge complete confidence=${merged.confidence}`);
 
   merged.sources = successes.map((s) => ({
     provider: s.provider,
@@ -145,6 +157,8 @@ export async function refresh(locationKey: string): Promise<void> {
     })
     .where(eq(locations.id, location.id))
     .run();
+
+  console.log(`[weather] cache updated location=${locationKey}`);
 
   completeRefreshRun(run.id, {
     completedAt: new Date().toISOString(),

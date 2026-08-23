@@ -58,9 +58,8 @@ export const providerSnapshots = sqliteTable("provider_snapshots", {
 
 export const refreshRuns = sqliteTable("refresh_runs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  locationId: integer("location_id")
-    .notNull()
-    .references(() => locations.id),
+  // Nullable so worker-level "global" overlap-guard runs can be recorded without a location
+  locationId: integer("location_id").references(() => locations.id),
   startedAt: text("started_at").notNull(),
   completedAt: text("completed_at"),
   providersAttempted: integer("providers_attempted"),

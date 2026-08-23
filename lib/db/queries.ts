@@ -1,4 +1,4 @@
-import { eq, and, lte, gte, isNull, desc } from "drizzle-orm";
+import { eq, and, lte, lt, gte, isNull, isNotNull, desc } from "drizzle-orm";
 import { db } from "./client";
 import { locations, weatherCache, providerSnapshots, refreshRuns } from "./schema";
 import type { InferSelectModel, InferInsertModel } from "drizzle-orm";
@@ -92,14 +92,48 @@ export function completeRefreshRun(
     .get();
 }
 
+// location_id IS NULL scopes this to worker-level global guard rows; per-location runs must not trigger it.
 export function findInProgressRefreshRun(): RefreshRunRow | undefined {
-  const now = new Date();
-  const twoIntervalAgo = new Date(now.getTime() - 2 * 6 * 60 * 60 * 1000).toISOString();
+  const intervalHours = Number(process.env.WEATHER_REFRESH_INTERVAL_HOURS) || 6;
+  const twoIntervalAgo = new Date(Date.now() - 2 * intervalHours * 60 * 60 * 1000).toISOString();
   return db
     .select()
     .from(refreshRuns)
-    .where(and(isNull(refreshRuns.completedAt), gte(refreshRuns.startedAt, twoIntervalAgo)))
+    .where(and(isNull(refreshRuns.completedAt), isNull(refreshRuns.locationId), gte(refreshRuns.startedAt, twoIntervalAgo)))
     .orderBy(desc(refreshRuns.startedAt))
     .limit(1)
     .get();
+}
+
+export function listLocations(page: number, pageSize = 200): LocationRow[] {
+  return db
+    .select()
+    .from(locations)
+    .orderBy(desc(locations.lastRequestedAt))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize)
+    .all();
+}
+
+export function deactivateStaleLocations(thresholdISO: string): number {
+  return db
+    .update(locations)
+    .set({ isActive: false, updatedAt: new Date().toISOString() })
+    .where(and(eq(locations.isActive, true), lt(locations.lastRequestedAt, thresholdISO)))
+    .run().changes;
+}
+
+export function deleteOldSnapshots(thresholdISO: string): number {
+  return db
+    .delete(providerSnapshots)
+    .where(lt(providerSnapshots.fetchedAt, thresholdISO))
+    .run().changes;
+}
+
+// Retention only removes finished runs; in-progress runs (including guard rows) must survive.
+export function deleteOldRefreshRuns(thresholdISO: string): number {
+  return db
+    .delete(refreshRuns)
+    .where(and(lt(refreshRuns.startedAt, thresholdISO), isNotNull(refreshRuns.completedAt)))
+    .run().changes;
 }

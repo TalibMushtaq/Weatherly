@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getWeather, invalidate } from "./service";
+import { getWeather, getWeatherWithStatus, invalidate } from "./service";
 import { weatherMemoryCache } from "./memory";
 import * as collector from "@/lib/weather/collector";
 import * as queries from "@/lib/db/queries";
@@ -140,5 +140,61 @@ describe("cache service", () => {
     vi.mocked(queries.getLocationByKey).mockReturnValue(undefined);
 
     await expect(getWeather("invalid")).rejects.toThrow("Location not found");
+  });
+
+  it("getWeatherWithStatus: SQLite fresh -> cacheStatus 'fresh'", async () => {
+    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+      normalizedData: JSON.stringify(mockWeather),
+      fetchedAt: freshTime,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    } as any);
+
+    const result = await getWeatherWithStatus("tokyo-jp");
+
+    expect(result.weather).toEqual(mockWeather);
+    expect(result.cacheStatus).toBe("fresh");
+    expect(collector.refresh).not.toHaveBeenCalled();
+  });
+
+  it("getWeatherWithStatus: SQLite stale -> cacheStatus 'stale'", async () => {
+    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    const staleWeather = { ...mockWeather, fetchedAt: staleTime };
+    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+      normalizedData: JSON.stringify(staleWeather),
+      fetchedAt: staleTime,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    } as any);
+    vi.mocked(collector.refresh).mockResolvedValue();
+
+    const result = await getWeatherWithStatus("tokyo-jp");
+
+    expect(result.weather).toEqual(staleWeather);
+    expect(result.cacheStatus).toBe("stale");
+    expect(collector.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("getWeatherWithStatus: missing row, refresh succeeds -> cacheStatus 'fresh'", async () => {
+    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+
+    let callCount = 0;
+    vi.mocked(queries.getLatestWeatherCache).mockImplementation(() => {
+      callCount++;
+      if (callCount === 1) {
+        return undefined;
+      }
+      return {
+        normalizedData: JSON.stringify(mockWeather),
+        fetchedAt: freshTime,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      } as any;
+    });
+    vi.mocked(collector.refresh).mockResolvedValue();
+
+    const result = await getWeatherWithStatus("tokyo-jp");
+
+    expect(result.weather).toEqual(mockWeather);
+    expect(result.cacheStatus).toBe("fresh");
+    expect(collector.refresh).toHaveBeenCalledTimes(1);
   });
 });
