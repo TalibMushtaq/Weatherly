@@ -1,0 +1,2 @@
+# Drizzle snapshots are generated, but the journal is not; collapse only snapshots.
+drizzle/**/snapshot.json linguist-generated=true

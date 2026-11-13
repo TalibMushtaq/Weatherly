@@ -15,6 +15,9 @@ data/
 
 # debug
 npm-debug.log*
+debug.html
+output.html
+dev.log
 
 # incremental build cache
 *.tsbuildinfo
