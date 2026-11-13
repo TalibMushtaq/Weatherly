@@ -9,15 +9,10 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import type { LocationCandidate } from "@/lib/locations/types";
+import { ApiError, searchLocations } from "@/lib/client/api";
 
-export interface LocationCandidate {
-  name: string;
-  country: string;
-  countryCode: string;
-  latitude: number;
-  longitude: number;
-  timezone: string;
-}
+export type { LocationCandidate } from "@/lib/locations/types";
 
 export interface LocationSearchProps {
   onSelect: (candidate: LocationCandidate) => void;
@@ -52,34 +47,37 @@ export function LocationSearch({ onSelect, placeholder = "Search for a city", au
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const fetchResults = useCallback(async (q: string) => {
     if (q.length < 2) {
+      abortRef.current?.abort();
+      setLoading(false);
+      setError(null);
       setResults([]);
       setOpen(false);
       return;
     }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/locations/search?q=${encodeURIComponent(q)}`);
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({})) as { error?: string };
-        setError(body.error ?? "Search failed");
-        setResults([]);
-        setOpen(true);
-        return;
-      }
-      const data = await res.json() as LocationCandidate[];
+      const data = await searchLocations(q, controller.signal);
+      if (controller.signal.aborted) return;
       setResults(data);
       setOpen(true);
       setFocusedIdx(-1);
-    } catch {
-      setError("Network error — check your connection");
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(err instanceof ApiError ? err.message : "Search failed");
       setResults([]);
       setOpen(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
@@ -90,6 +88,11 @@ export function LocationSearch({ onSelect, placeholder = "Search for a city", au
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [query, fetchResults]);
+
+  // Cancel any in-flight geocoding request when the component unmounts.
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
 
   function handleSelect(candidate: LocationCandidate) {
     onSelect(candidate);
@@ -178,7 +181,7 @@ export function LocationSearch({ onSelect, placeholder = "Search for a city", au
           ) : (
             results.map((r, i) => (
               <li
-                key={`${r.name}-${r.countryCode}-${r.latitude}`}
+                key={`${r.id ?? r.name}-${r.countryCode}-${r.latitude}`}
                 role="option"
                 aria-selected={focusedIdx === i}
                 className={`loc-search-result${focusedIdx === i ? " loc-search-result--focused" : ""}`}
@@ -237,7 +240,8 @@ export function LocationSearch({ onSelect, placeholder = "Search for a city", au
           background: var(--paper);
           border: 1px solid var(--line-dark);
           border-radius: 12px;
-          overflow: hidden;
+          overflow-y: auto;
+          max-height: min(320px, 50vh);
           z-index: 50;
           list-style: none;
           padding: 0;

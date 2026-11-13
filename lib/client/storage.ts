@@ -5,6 +5,8 @@
  * All reads are guarded for SSR safety.
  */
 
+import type { TimeFormat } from "@/lib/weather/format";
+
 export interface SavedLocation {
   key: string;
   name: string;
@@ -12,9 +14,15 @@ export interface SavedLocation {
   countryCode: string;
 }
 
+export type HeroDay = "today" | "tomorrow";
+
 export interface UserSettings {
   tempUnit: "C" | "F";
   windUnit: "kmh" | "mph";
+  timeFormat: TimeFormat;
+  defaultHeroDay: HeroDay;
+  notificationsEnabled: boolean;
+  hapticsEnabled: boolean;
 }
 
 const KEYS = {
@@ -23,7 +31,14 @@ const KEYS = {
   settings: "musim:settings",
 } as const;
 
-const DEFAULT_SETTINGS: UserSettings = { tempUnit: "C", windUnit: "kmh" };
+const DEFAULT_SETTINGS: UserSettings = {
+  tempUnit: "C",
+  windUnit: "kmh",
+  timeFormat: "12h",
+  defaultHeroDay: "today",
+  notificationsEnabled: true,
+  hapticsEnabled: true,
+};
 
 function isClient(): boolean {
   return typeof window !== "undefined";
@@ -52,7 +67,13 @@ function jsonSet(key: string, value: unknown): void {
 // ── Saved locations ─────────────────────────────────────────────────────────
 
 export function getSavedLocations(): SavedLocation[] {
-  return jsonGet<SavedLocation[]>(KEYS.savedLocations, []);
+  const value = jsonGet<unknown>(KEYS.savedLocations, []);
+  // Guard against corrupted/legacy payloads before rendering them as cards.
+  return Array.isArray(value)
+    ? value.filter((loc): loc is SavedLocation =>
+        Boolean(loc && typeof loc === "object" && "key" in loc && "name" in loc)
+      )
+    : [];
 }
 
 export function setSavedLocations(locs: SavedLocation[]): void {
@@ -73,18 +94,35 @@ export function removeSavedLocation(key: string): void {
 
 export function getActiveLocation(): string | null {
   if (!isClient()) return null;
-  return localStorage.getItem(KEYS.activeLocation);
+  return localStorage.getItem(KEYS.activeLocation) || null;
 }
 
-export function setActiveLocation(key: string): void {
+export function setActiveLocation(key: string | null): void {
   if (!isClient()) return;
-  localStorage.setItem(KEYS.activeLocation, key);
+  try {
+    if (key) localStorage.setItem(KEYS.activeLocation, key);
+    else localStorage.removeItem(KEYS.activeLocation);
+  } catch {
+    // private browsing — silently ignore
+  }
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 export function getSettings(): UserSettings {
-  return jsonGet<UserSettings>(KEYS.settings, DEFAULT_SETTINGS);
+  const stored = jsonGet<Partial<UserSettings>>(KEYS.settings, {});
+  const merged = { ...DEFAULT_SETTINGS, ...stored };
+
+  // Validate enum-like fields so a corrupted payload cannot leave the UI with
+  // no active segmented-control option.
+  return {
+    tempUnit: merged.tempUnit === "F" ? "F" : "C",
+    windUnit: merged.windUnit === "mph" ? "mph" : "kmh",
+    timeFormat: merged.timeFormat === "24h" ? "24h" : "12h",
+    defaultHeroDay: merged.defaultHeroDay === "tomorrow" ? "tomorrow" : "today",
+    notificationsEnabled: merged.notificationsEnabled !== false,
+    hapticsEnabled: merged.hapticsEnabled !== false,
+  };
 }
 
 export function setSettings(settings: UserSettings): void {

@@ -3,10 +3,9 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useAppState } from "@/components/AppState";
+import { BottomNavigation } from "./BottomNavigation";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { savedLocations, alerts } = useAppState();
   const pathname = usePathname();
 
   const isForecast = pathname === "/" || pathname.startsWith("/day/");
@@ -46,12 +45,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        <div className="sidebar-foot">v2.4.0 · 3 sources</div>
+        <div className="sidebar-foot">v0.1.0 · 3 sources</div>
       </aside>
 
       <main className="main">
         {children}
       </main>
+
+      {/* Fixed mobile-only bar; the sidebar above is desktop navigation */}
+      <BottomNavigation />
     </div>
   );
 }

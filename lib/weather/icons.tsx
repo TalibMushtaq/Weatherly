@@ -175,6 +175,32 @@ export function FogIcon({ color = "currentColor", className, style }: IconProps)
   );
 }
 
+export function MoonIcon({ color = "currentColor", className, style }: IconProps) {
+  return (
+    <svg viewBox="0 0 200 200" className={className} style={style}>
+      <path
+        d="M132 30a78 78 0 1 0 44 105 62 62 0 0 1-44-105Z"
+        fill={color}
+      />
+      <circle cx="62" cy="52" r="4" fill={color} opacity="0.75" />
+      <circle cx="42" cy="92" r="2.5" fill={color} opacity="0.55" />
+      <circle cx="150" cy="44" r="2" fill={color} opacity="0.6" />
+    </svg>
+  );
+}
+
+export function PartlyCloudyNightIcon({ color = "currentColor", className, style }: IconProps) {
+  return (
+    <svg viewBox="0 0 200 200" className={className} style={style}>
+      {/* Crescent sits clear of the cloud so the silhouette reads at a glance */}
+      <path d="M148 16a34 34 0 1 0 20 58 28 28 0 0 1-20-58Z" fill={color} opacity="0.95" />
+      <circle cx="58" cy="148" r="26" fill={color} opacity="0.82" />
+      <circle cx="98" cy="136" r="34" fill={color} opacity="0.9" />
+      <circle cx="102" cy="162" r="22" fill={color} opacity="0.86" />
+    </svg>
+  );
+}
+
 export type ConditionIconComponent = React.FC<IconProps>;
 
 const ICON_MAP: Record<ConditionCode, ConditionIconComponent> = {
@@ -193,11 +219,19 @@ const ICON_MAP: Record<ConditionCode, ConditionIconComponent> = {
 interface ConditionIconProps extends IconProps {
   code: string;
   size?: number;
+  /** Clear/partly-cloudy conditions use moon variants at night. */
+  isNight?: boolean;
 }
 
+const NIGHT_ICON_MAP: Partial<Record<ConditionCode, ConditionIconComponent>> = {
+  clear: MoonIcon,
+  partly_cloudy: PartlyCloudyNightIcon,
+};
+
 /** Renders the correct SVG icon for a Mūsim condition code. */
-export function ConditionIcon({ code, color, size = 200, className, style }: ConditionIconProps) {
-  const Icon = ICON_MAP[code as ConditionCode] ?? SunnyIcon;
+export function ConditionIcon({ code, color, size = 200, className, style, isNight = false }: ConditionIconProps) {
+  const nightIcon = isNight ? NIGHT_ICON_MAP[code as ConditionCode] : undefined;
+  const Icon = nightIcon ?? ICON_MAP[code as ConditionCode] ?? SunnyIcon;
   return (
     <Icon
       color={color}

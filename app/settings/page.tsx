@@ -1,15 +1,23 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { useAppState } from "@/components/AppState";
 
 export default function SettingsPage() {
-  const { tempUnit, setTempUnit, windUnit, setWindUnit } = useAppState();
-  
-  const [timeFormat, setTimeFormat] = useState<"12h" | "24h">("24h");
-  const [defaultTab, setDefaultTab] = useState<"today" | "8days">("today");
-  const [notifications, setNotifications] = useState(true);
-  const [haptics, setHaptics] = useState(true);
+  const {
+    tempUnit,
+    setTempUnit,
+    windUnit,
+    setWindUnit,
+    timeFormat,
+    setTimeFormat,
+    defaultHeroDay,
+    setDefaultHeroDay,
+    notificationsEnabled,
+    setNotificationsEnabled,
+    hapticsEnabled,
+    setHapticsEnabled,
+  } = useAppState();
 
   return (
     <div className="view" id="viewSettings">
@@ -17,11 +25,11 @@ export default function SettingsPage() {
         <h1>Settings</h1>
         <div className="sub">Preferences &amp; defaults</div>
       </div>
-      
+
       <div className="settings-grid">
         <div className="set-panel">
           <div className="section-label">Units &amp; Format</div>
-          
+
           <div className="set-row">
             <div>
               <div className="t">Temperature</div>
@@ -32,7 +40,7 @@ export default function SettingsPage() {
               <button className={tempUnit === "F" ? "active" : ""} onClick={() => setTempUnit("F")}>Fahrenheit</button>
             </div>
           </div>
-          
+
           <div className="set-row">
             <div>
               <div className="t">Wind speed</div>
@@ -43,7 +51,7 @@ export default function SettingsPage() {
               <button className={windUnit === "mph" ? "active" : ""} onClick={() => setWindUnit("mph")}>mph</button>
             </div>
           </div>
-          
+
           <div className="set-row">
             <div>
               <div className="t">Time format</div>
@@ -58,39 +66,43 @@ export default function SettingsPage() {
 
         <div className="set-panel">
           <div className="section-label">Experience</div>
-          
+
           <div className="set-row">
             <div>
-              <div className="t">Default view</div>
-              <div className="d">Startup screen for new sessions</div>
+              <div className="t">Default hero day</div>
+              <div className="d">Which day the forecast card opens on</div>
             </div>
             <div className="segmented">
-              <button className={defaultTab === "today" ? "active" : ""} onClick={() => setDefaultTab("today")}>Today</button>
-              <button className={defaultTab === "8days" ? "active" : ""} onClick={() => setDefaultTab("8days")}>8-day</button>
+              <button className={defaultHeroDay === "today" ? "active" : ""} onClick={() => setDefaultHeroDay("today")}>Today</button>
+              <button className={defaultHeroDay === "tomorrow" ? "active" : ""} onClick={() => setDefaultHeroDay("tomorrow")}>Tomorrow</button>
             </div>
           </div>
-          
+
           <div className="set-row">
             <div>
               <div className="t">Severe alerts</div>
-              <div className="d">Push notifications for extreme weather</div>
+              <div className="d">Saved preference for future severe-weather notifications</div>
             </div>
-            <button 
-              className={`toggle ${notifications ? "on" : ""}`} 
-              onClick={() => setNotifications(!notifications)}
+            <button
+              className={`toggle ${notificationsEnabled ? "on" : ""}`}
+              onClick={() => setNotificationsEnabled(!notificationsEnabled)}
+              aria-pressed={notificationsEnabled}
+              aria-label="Severe alerts"
             >
               <div className="knob"></div>
             </button>
           </div>
-          
+
           <div className="set-row">
             <div>
               <div className="t">Haptic feedback</div>
-              <div className="d">Vibrate on interactions</div>
+              <div className="d">Vibrate on supported devices when changing settings</div>
             </div>
-            <button 
-              className={`toggle ${haptics ? "on" : ""}`} 
-              onClick={() => setHaptics(!haptics)}
+            <button
+              className={`toggle ${hapticsEnabled ? "on" : ""}`}
+              onClick={() => setHapticsEnabled(!hapticsEnabled)}
+              aria-pressed={hapticsEnabled}
+              aria-label="Haptic feedback"
             >
               <div className="knob"></div>
             </button>
@@ -99,8 +111,8 @@ export default function SettingsPage() {
 
         <div className="set-panel" style={{ gridColumn: "1 / -1", maxWidth: "440px" }}>
           <div className="section-label">About Mūsim</div>
-          <div className="about-row"><span>Version</span><span>2.4.0 (Build 8912)</span></div>
-          <div className="about-row"><span>Environment</span><span>Production</span></div>
+          <div className="about-row"><span>Version</span><span>0.1.0</span></div>
+          <div className="about-row"><span>Environment</span><span>{process.env.NODE_ENV ?? "development"}</span></div>
           <div className="about-row"><span>Design</span><span>Tokyo studio</span></div>
         </div>
       </div>

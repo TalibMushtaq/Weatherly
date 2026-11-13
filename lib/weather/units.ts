@@ -26,10 +26,6 @@ export function tempValue(c: number, unit: TempUnit): number {
   return unit === 'F' ? celsiusToFahrenheit(c) : c;
 }
 
-export function formatTemp(c: number, unit: TempUnit): string {
-  return `${tempValue(c, unit)}°${unit}`;
-}
-
 export function formatWind(kmh: number, unit: WindUnit): string {
   return unit === 'mph' ? `${kmhToMph(kmh)} mph` : `${kmh} km/h`;
 }
