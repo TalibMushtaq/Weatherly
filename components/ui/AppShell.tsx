@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BottomNavigation } from "./BottomNavigation";
+import { IS_BETA } from "@/lib/beta";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -19,6 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <path d="M10,138 L48,50 L90,100 L132,50 L150,138 Z" fill="var(--rust)"/>
           </svg>
           Mūsim
+          {IS_BETA && <span className="beta-badge">Beta</span>}
         </div>
 
         <div className="nav-group">

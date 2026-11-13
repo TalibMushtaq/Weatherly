@@ -1,8 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import {
+  acknowledgeBeta,
   getActiveLocation,
   getSavedLocations,
   getSettings,
+  hasAcknowledgedBeta,
   setActiveLocation,
   setSettings,
 } from "@/lib/client/storage";
@@ -59,6 +61,14 @@ describe("client storage", () => {
     });
 
     expect(getSavedLocations()).toHaveLength(1);
+  });
+
+  it("persists beta acknowledgement", () => {
+    installStorage();
+
+    expect(hasAcknowledgedBeta()).toBe(false);
+    acknowledgeBeta();
+    expect(hasAcknowledgedBeta()).toBe(true);
   });
 
   it("round-trips settings", () => {

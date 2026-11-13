@@ -10,6 +10,7 @@
 
 import React from "react";
 import Image from "next/image";
+import { IS_BETA } from "@/lib/beta";
 
 export interface WeatherHeaderProps {
   greeting: string;
@@ -28,14 +29,17 @@ export function WeatherHeader({ greeting, dateLine, locationLine }: WeatherHeade
         </div>
       </div>
       {/* Horizontal wordmark replaces the old search field as the header's right anchor */}
-      <Image
-        src="/musim-logo-horizontal.svg"
-        alt="Mūsim"
-        width={220}
-        height={60}
-        priority
-        className="topbar-logo"
-      />
+      <div className="topbar-brand">
+        <Image
+          src="/musim-logo-horizontal.svg"
+          alt="Mūsim"
+          width={220}
+          height={60}
+          priority
+          className="topbar-logo"
+        />
+        {IS_BETA && <span className="beta-badge beta-badge--light">Beta</span>}
+      </div>
     </header>
   );
 }

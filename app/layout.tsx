@@ -4,6 +4,8 @@ import { Space_Grotesk, Inter, IBM_Plex_Mono, Instrument_Serif } from "next/font
 import "./globals.css";
 import { AppStateProvider } from "@/components/AppState";
 import { AppShell } from "@/components/ui/AppShell";
+import { BetaNotice } from "@/components/BetaNotice";
+import { IS_BETA } from "@/lib/beta";
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
@@ -64,6 +66,7 @@ export const metadata: Metadata = {
     description:
       "Multi-source weather forecasts: current conditions and an 8-day outlook merged from three independent providers.",
   },
+  ...(IS_BETA ? { robots: { index: false, follow: false } } : {}),
 };
 
 export const viewport: Viewport = {
@@ -81,6 +84,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AppShell>
             {children}
           </AppShell>
+          <BetaNotice />
         </AppStateProvider>
       </body>
     </html>

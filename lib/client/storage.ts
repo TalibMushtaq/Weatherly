@@ -29,6 +29,7 @@ const KEYS = {
   savedLocations: "musim:savedLocations",
   activeLocation: "musim:activeLocation",
   settings: "musim:settings",
+  betaAcknowledged: "musim:betaAcknowledged",
 } as const;
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -127,4 +128,24 @@ export function getSettings(): UserSettings {
 
 export function setSettings(settings: UserSettings): void {
   jsonSet(KEYS.settings, settings);
+}
+
+// ── Beta notice ─────────────────────────────────────────────────────────────
+
+export function hasAcknowledgedBeta(): boolean {
+  if (!isClient()) return false;
+  try {
+    return localStorage.getItem(KEYS.betaAcknowledged) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function acknowledgeBeta(): void {
+  if (!isClient()) return;
+  try {
+    localStorage.setItem(KEYS.betaAcknowledged, "1");
+  } catch {
+    // private browsing — the notice will reappear, which is acceptable
+  }
 }
