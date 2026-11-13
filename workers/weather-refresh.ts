@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import {
   findInProgressRefreshRun,
   getDueLocations,
@@ -5,11 +6,15 @@ import {
   completeRefreshRun,
 } from "@/lib/db/queries";
 import { refresh } from "@/lib/weather/collector";
+import { logger } from "@/lib/log/logger";
 
-async function run(): Promise<void> {
+export async function runRefreshWorker(): Promise<void> {
   const inProgress = findInProgressRefreshRun();
   if (inProgress) {
-    console.log(`[worker] Refresh already in progress (started at ${inProgress.startedAt}), exiting`);
+    logger.info("worker.refresh.skip", {
+      reason: "already_running",
+      startedAt: inProgress.startedAt,
+    });
     return;
   }
 
@@ -21,27 +26,32 @@ async function run(): Promise<void> {
   try {
     const due = getDueLocations();
     if (due.length === 0) {
-      console.log("[worker] No locations due for refresh");
+      logger.info("worker.refresh.noop", { reason: "no_locations_due" });
       status = "completed";
       return;
     }
 
-    console.log("[worker] starting refresh run");
-    console.log(`[worker] ${due.length} locations due for refresh`);
+    logger.info("worker.refresh.start", { due: due.length });
 
     let ok = 0;
     for (const location of due) {
-      console.log(`[worker] refreshing: ${location.locationKey}`);
       try {
         await refresh(location.locationKey);
         ok += 1;
-        console.log(`[worker] completed: ${location.locationKey}`);
+        logger.info("worker.refresh.location", {
+          location: location.locationKey,
+          success: true,
+        });
       } catch (err) {
-        console.log(`[worker] failed: ${location.locationKey} (${err instanceof Error ? err.message : String(err)})`);
+        logger.error(
+          "worker.refresh.location",
+          { location: location.locationKey, success: false },
+          err
+        );
       }
     }
 
-    console.log(`[worker] done. ${ok}/${due.length} locations refreshed successfully`);
+    logger.info("worker.refresh.done", { succeeded: ok, due: due.length });
     status = "completed";
   } finally {
     // Always close the guard row; a stale open guard makes every later run early-exit.
@@ -54,7 +64,14 @@ async function run(): Promise<void> {
   }
 }
 
-run().catch((err) => {
-  console.error("[worker] fatal:", err);
-  process.exit(1);
-});
+// Only execute when launched as a script; tests import runRefreshWorker directly.
+const isMain =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMain) {
+  runRefreshWorker().catch((err) => {
+    logger.error("worker.refresh.fatal", {}, err);
+    // Let better-sqlite3 finish its WAL checkpoint instead of hard-exiting.
+    process.exitCode = 1;
+  });
+}

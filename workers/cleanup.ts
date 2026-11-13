@@ -1,31 +1,61 @@
+import { pathToFileURL } from "node:url";
 import {
+  closeStaleRefreshRuns,
   deactivateStaleLocations,
   deleteOldSnapshots,
   deleteOldRefreshRuns,
+  optimizeDatabase,
 } from "@/lib/db/queries";
+import { getConfig } from "@/lib/config/env";
+import { logger } from "@/lib/log/logger";
 
-const ACTIVE_WINDOW_HOURS = Number(process.env.LOCATION_ACTIVE_WINDOW_HOURS) || 24;
-const SNAPSHOT_RETENTION_DAYS = Number(process.env.PROVIDER_SNAPSHOT_RETENTION_DAYS) || 30;
-
-async function run(): Promise<void> {
-  const activeThreshold = new Date(Date.now() - ACTIVE_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
-  const snapshotThreshold = new Date(Date.now() - SNAPSHOT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+export async function runCleanupWorker(): Promise<void> {
+  const config = getConfig();
+  const now = Date.now();
+  const activeThreshold = new Date(
+    now - config.locationActiveWindowHours * 60 * 60 * 1000
+  ).toISOString();
+  const snapshotThreshold = new Date(
+    now - config.snapshotRetentionDays * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const staleRunThreshold = new Date(
+    now - config.refreshLockStaleMinutes * 60 * 1000
+  ).toISOString();
 
   const deactivated = deactivateStaleLocations(activeThreshold);
-  console.log(
-    `[cleanup] deactivated ${deactivated} stale locations (inactive window: ${ACTIVE_WINDOW_HOURS}h)`
-  );
+  logger.info("cleanup.locations", {
+    deactivated,
+    windowHours: config.locationActiveWindowHours,
+  });
 
   const snapshotsDeleted = deleteOldSnapshots(snapshotThreshold);
-  console.log(
-    `[cleanup] deleted ${snapshotsDeleted} old provider snapshots (retention: ${SNAPSHOT_RETENTION_DAYS}d)`
-  );
+  logger.info("cleanup.snapshots", {
+    deleted: snapshotsDeleted,
+    retentionDays: config.snapshotRetentionDays,
+  });
 
   const runsDeleted = deleteOldRefreshRuns(snapshotThreshold);
-  console.log(`[cleanup] deleted ${runsDeleted} old refresh runs`);
+  logger.info("cleanup.runs", { deleted: runsDeleted });
+
+  // A killed worker or web process can leave an open run row behind. Closing
+  // stale rows here keeps the per-location lock and the worker guard usable.
+  const staleRunsClosed = closeStaleRefreshRuns(staleRunThreshold);
+  logger.info("cleanup.stale_runs", {
+    closed: staleRunsClosed,
+    windowMinutes: config.refreshLockStaleMinutes,
+  });
+
+  optimizeDatabase();
+  logger.info("cleanup.optimize", {});
 }
 
-run().catch((err) => {
-  console.error("[cleanup] fatal:", err);
-  process.exit(1);
-});
+const isMain =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMain) {
+  runCleanupWorker().catch((err) => {
+    logger.error("cleanup.fatal", {}, err);
+    // Let better-sqlite3 finish its WAL checkpoint instead of hard-exiting.
+    process.exitCode = 1;
+  });
+}
