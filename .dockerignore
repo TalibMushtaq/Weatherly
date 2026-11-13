@@ -1,0 +1,14 @@
+node_modules
+.next
+out
+data
+.git
+.github
+.env
+.env.*
+!.env.example
+!.env.production.example
+dev.log
+debug.html
+output.html
+*.tsbuildinfo
