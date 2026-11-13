@@ -8,29 +8,28 @@ import { weatherApiProvider } from "@/lib/providers/weatherapi";
 import { normalizeWeather } from "./normalize";
 import { mergeWeather } from "./merge";
 import {
-  startRefreshRun,
+  acquireRefreshRun,
   completeRefreshRun,
   insertProviderSnapshot,
 } from "@/lib/db/queries";
+import { getConfig } from "@/lib/config/env";
+import { logger } from "@/lib/log/logger";
+import { redactSecrets } from "@/lib/log/redact";
 import { CURRENT_SCHEMA_VERSION } from "./types";
 
-const REFRESH_INTERVAL_HOURS = Number(process.env.WEATHER_REFRESH_INTERVAL_HOURS) || 6;
-const JITTER_MINUTES = Number(process.env.REFRESH_JITTER_MINUTES) || 15;
-
 function getEnabledProviders(): WeatherProvider[] {
+  const config = getConfig();
   const providers: WeatherProvider[] = [];
-  if (process.env.OPEN_METEO_ENABLED !== "false") providers.push(openMeteoProvider);
-  if (process.env.OPENWEATHER_ENABLED === "true" && process.env.OPENWEATHER_API_KEY) providers.push(openWeatherProvider);
-  if (process.env.WEATHERAPI_ENABLED === "true" && process.env.WEATHERAPI_API_KEY) providers.push(weatherApiProvider);
+  if (config.openMeteoEnabled) providers.push(openMeteoProvider);
+  if (config.openweatherEnabled && process.env.OPENWEATHER_API_KEY) providers.push(openWeatherProvider);
+  if (config.weatherApiEnabled && process.env.WEATHERAPI_API_KEY) providers.push(weatherApiProvider);
   return providers;
 }
 
-function jitterMs(): number {
-  return Math.floor(Math.random() * JITTER_MINUTES * 60 * 1000);
-}
-
 function nextFetchAt(): string {
-  const ms = REFRESH_INTERVAL_HOURS * 60 * 60 * 1000 + jitterMs();
+  const { refreshIntervalHours, refreshJitterMinutes } = getConfig();
+  const jitterMs = Math.floor(Math.random() * refreshJitterMinutes * 60 * 1000);
+  const ms = refreshIntervalHours * 60 * 60 * 1000 + jitterMs;
   return new Date(Date.now() + ms).toISOString();
 }
 
@@ -45,125 +44,173 @@ export async function refresh(locationKey: string): Promise<void> {
     throw new Error(`Location not found: ${locationKey}`);
   }
 
-  const run = startRefreshRun({
-    locationId: location.id,
-    startedAt: new Date().toISOString(),
-  });
-
-  const providers = getEnabledProviders();
-  const results = await Promise.allSettled(
-    providers.map(async (provider) => {
-      const start = Date.now();
-      try {
-        const data = await provider.getWeather(location.latitude, location.longitude);
-        const latencyMs = Date.now() - start;
-        return { provider: provider.name, success: true as const, data, latencyMs };
-      } catch (err) {
-        const latencyMs = Date.now() - start;
-        return {
-          provider: provider.name,
-          success: false as const,
-          latencyMs,
-          error: err instanceof Error ? err.message : String(err),
-        };
-      }
-    })
-  );
-
-  const locationRow = {
-    id: location.id,
-    name: location.name,
-    country: location.country ?? "",
-    countryCode: location.countryCode ?? "",
-    latitude: location.latitude,
-    longitude: location.longitude,
-    timezone: location.timezone,
-  };
-
-  const successes: Array<{ provider: string; data: Awaited<ReturnType<WeatherProvider["getWeather"]>>; latencyMs: number }> = [];
-
-  for (const result of results) {
-    const settled = result.status === "fulfilled" ? result.value : null;
-    const providerName = settled?.provider ?? "unknown";
-    const latencyMs = settled?.latencyMs ?? 0;
-    const success = settled?.success ?? false;
-    const errorMessage =
-      settled && !settled.success ? (settled as { error?: string }).error ?? null : null;
-
-    insertProviderSnapshot({
-      locationId: location.id,
-      provider: providerName,
-      success,
-      errorMessage,
-      latencyMs,
-      rawData: settled && settled.success ? JSON.stringify(settled.data) : null,
-      fetchedAt: new Date().toISOString(),
-    });
-
-    // Operator-facing refresh trace; consumed by the scheduled worker's run output
-    console.log(
-      `[weather] provider=${providerName} ` +
-        (success
-          ? `success latency=${latencyMs}ms`
-          : `failed latency=${latencyMs}ms${errorMessage ? ` error=${errorMessage}` : ""}`)
-    );
-
-    if (settled?.success && settled.data) {
-      successes.push(settled);
-    }
-  }
-
-  if (successes.length === 0) {
-    completeRefreshRun(run.id, {
-      completedAt: new Date().toISOString(),
-      providersAttempted: providers.length,
-      providersSucceeded: 0,
-      status: "failed",
-      error: "All providers failed",
-    });
+  // Cross-process guard: the web process and the scheduled worker can both
+  // decide to refresh the same location at the same time.
+  const run = acquireRefreshRun(location.id);
+  if (!run) {
+    logger.info("weather.refresh.skip", { location: locationKey, reason: "already_running" });
     return;
   }
 
-  const partials = successes.map((s) => normalizeWeather(s.data, locationRow, s.latencyMs));
-  const merged = mergeWeather(partials);
+  let providersAttempted = 0;
+  let providersSucceeded = 0;
 
-  console.log(`[weather] merge complete confidence=${merged.confidence}`);
+  try {
+    const providers = getEnabledProviders();
+    providersAttempted = providers.length;
+    const results = await Promise.allSettled(
+      providers.map(async (provider) => {
+        const start = Date.now();
+        try {
+          const data = await provider.getWeather(location.latitude, location.longitude);
+          const latencyMs = Date.now() - start;
+          return { provider: provider.name, success: true as const, data, latencyMs };
+        } catch (err) {
+          const latencyMs = Date.now() - start;
+          return {
+            provider: provider.name,
+            success: false as const,
+            latencyMs,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      })
+    );
 
-  merged.sources = successes.map((s) => ({
-    provider: s.provider,
-    fetchedAt: s.data.fetchedAt,
-    latencyMs: s.latencyMs,
-  }));
+    const locationRow = {
+      id: location.id,
+      name: location.name,
+      country: location.country ?? "",
+      countryCode: location.countryCode ?? "",
+      latitude: location.latitude,
+      longitude: location.longitude,
+      timezone: location.timezone,
+    };
 
-  const now = new Date().toISOString();
-  const expires = nextFetchAt();
+    const successes: Array<{ provider: string; data: Awaited<ReturnType<WeatherProvider["getWeather"]>>; latencyMs: number }> = [];
 
-  db.insert(weatherCache).values({
-    locationId: location.id,
-    normalizedData: JSON.stringify(merged),
-    schemaVersion: CURRENT_SCHEMA_VERSION,
-    fetchedAt: now,
-    expiresAt: expires,
-    createdAt: now,
-    updatedAt: now,
-  }).run();
+    for (const result of results) {
+      if (result.status !== "fulfilled") {
+        // Provider calls catch their own errors, so this only protects against
+        // an unexpected rejection in the wrapper itself.
+        logger.warn("weather.provider.failed", {
+          location: locationKey,
+          provider: "unknown",
+          error: redactSecrets(String(result.reason)),
+        });
+        continue;
+      }
 
-  db.update(locations)
-    .set({
-      isActive: true,
-      lastFetchedAt: now,
-      nextFetchAt: expires,
-      updatedAt: now,
-    })
-    .where(eq(locations.id, location.id))
-    .run();
+      const settled = result.value;
+      insertProviderSnapshot({
+        locationId: location.id,
+        provider: settled.provider,
+        success: settled.success,
+        errorMessage: settled.success ? null : redactSecrets(settled.error),
+        latencyMs: settled.latencyMs,
+        rawData: settled.success ? JSON.stringify(settled.data) : null,
+        fetchedAt: new Date().toISOString(),
+      });
 
-  console.log(`[weather] cache updated location=${locationKey}`);
+      // Operator-facing refresh trace; consumed by the scheduled worker's run output
+      logger.info("weather.provider", {
+        location: locationKey,
+        provider: settled.provider,
+        success: settled.success,
+        latencyMs: settled.latencyMs,
+        ...(settled.success ? {} : { error: redactSecrets(settled.error) }),
+      });
 
-  completeRefreshRun(run.id, {
-    completedAt: new Date().toISOString(),
-    providersAttempted: providers.length,
-    providersSucceeded: successes.length,
-    status: "completed",
-  });
+      if (settled.success) {
+        successes.push({ provider: settled.provider, data: settled.data, latencyMs: settled.latencyMs });
+      }
+    }
+
+    providersSucceeded = successes.length;
+
+    if (successes.length === 0) {
+      completeRefreshRun(run.id, {
+        completedAt: new Date().toISOString(),
+        providersAttempted,
+        providersSucceeded: 0,
+        status: "failed",
+        error: "All providers failed",
+      });
+      return;
+    }
+
+    const partials = successes.map((s) => normalizeWeather(s.data, locationRow, s.latencyMs));
+    const merged = mergeWeather(partials);
+
+    logger.info("weather.merge", {
+      location: locationKey,
+      confidence: merged.confidence,
+      providers: successes.length,
+    });
+
+    merged.sources = successes.map((s) => ({
+      provider: s.provider,
+      fetchedAt: s.data.fetchedAt,
+      latencyMs: s.latencyMs,
+    }));
+
+    const now = new Date().toISOString();
+    const expires = nextFetchAt();
+
+    // Cache payload and location scheduling must move together: a crash between
+    // them would leave fresh data that the worker thinks is already due.
+    db.transaction((tx) => {
+      tx.insert(weatherCache)
+        .values({
+          locationId: location.id,
+          normalizedData: JSON.stringify(merged),
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          fetchedAt: now,
+          expiresAt: expires,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: weatherCache.locationId,
+          set: {
+            normalizedData: JSON.stringify(merged),
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            fetchedAt: now,
+            expiresAt: expires,
+            updatedAt: now,
+          },
+        })
+        .run();
+
+      tx.update(locations)
+        .set({
+          isActive: true,
+          lastFetchedAt: now,
+          nextFetchAt: expires,
+          updatedAt: now,
+        })
+        .where(eq(locations.id, location.id))
+        .run();
+    });
+
+    logger.info("weather.cache.updated", { location: locationKey, expiresAt: expires });
+
+    completeRefreshRun(run.id, {
+      completedAt: new Date().toISOString(),
+      providersAttempted,
+      providersSucceeded,
+      status: "completed",
+    });
+  } catch (err) {
+    // Always close the run row; otherwise the partial unique index blocks the
+    // next attempt until the stale-lock reaper runs.
+    completeRefreshRun(run.id, {
+      completedAt: new Date().toISOString(),
+      providersAttempted,
+      providersSucceeded,
+      status: "failed",
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }

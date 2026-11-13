@@ -1,7 +1,6 @@
 import type { ProviderWeather } from "@/lib/providers/types";
-import type { NormalizedWeather } from "./types";
+import type { PartialWeather } from "./types";
 import { CURRENT_SCHEMA_VERSION } from "./types";
-import { getCondition } from "./conditions";
 
 function directionLabel(degrees: number): string {
   const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -12,13 +11,12 @@ function directionLabel(degrees: number): string {
 
 export function normalizeWeather(
   provider: ProviderWeather,
-  location: NormalizedWeather["location"],
+  location: PartialWeather["location"],
   latencyMs: number
-): Omit<NormalizedWeather, "sources" | "confidence" | "daily"> & {
-  daily: NormalizedWeather["daily"];
-} {
-  const providerName = provider.provider as "open-meteo" | "openweather" | "weatherapi";
-  const condition = getCondition(providerName, Number(provider.current.conditionCode));
+): PartialWeather {
+  // Per-provider latency is recorded on the snapshot; normalization itself does
+  // not consume it, but keeping the parameter preserves the collector contract.
+  void latencyMs;
 
   return {
     location,
@@ -35,26 +33,26 @@ export function normalizeWeather(
         directionDegrees: provider.current.windDirectionDegrees,
         directionLabel: directionLabel(provider.current.windDirectionDegrees),
       },
+      // Providers already map their raw codes to canonical Musim conditions via
+      // getCondition(); re-mapping here would coerce e.g. "partly_cloudy" through
+      // Number() into NaN and collapse every entry to the clear fallback
       condition: {
-        code: condition.code,
-        label: condition.label,
+        code: provider.current.conditionCode,
+        label: provider.current.conditionLabel,
       },
     },
-    daily: provider.daily.map((d) => {
-      const dailyCondition = getCondition(providerName, Number(d.conditionCode));
-      return {
-        date: d.date,
-        temperatureMinC: d.temperatureMin,
-        temperatureMaxC: d.temperatureMax,
-        precipitationProbability: d.precipitationProbability,
-        condition: {
-          code: dailyCondition.code,
-          label: dailyCondition.label,
-        },
-        sunrise: d.sunrise,
-        sunset: d.sunset,
-      };
-    }),
+    daily: provider.daily.map((d) => ({
+      date: d.date,
+      temperatureMinC: d.temperatureMin,
+      temperatureMaxC: d.temperatureMax,
+      precipitationProbability: d.precipitationProbability,
+      condition: {
+        code: d.conditionCode,
+        label: d.conditionLabel,
+      },
+      sunrise: d.sunrise,
+      sunset: d.sunset,
+    })),
     fetchedAt: provider.fetchedAt,
     schemaVersion: CURRENT_SCHEMA_VERSION,
   };

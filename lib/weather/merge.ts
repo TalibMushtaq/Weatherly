@@ -1,10 +1,6 @@
-import type { NormalizedWeather } from "./types";
+import type { Confidence, NormalizedWeather, PartialWeather } from "./types";
 import { CURRENT_SCHEMA_VERSION } from "./types";
 import { MUSIM_LABELS, type MusimCondition } from "./conditions";
-
-type PartialWeather = Omit<NormalizedWeather, "sources" | "confidence"> & {
-  sources?: NormalizedWeather["sources"];
-};
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -15,21 +11,46 @@ function median(values: number[]): number {
   return sorted[mid];
 }
 
+// Free-tier providers omit fields rather than sending zeros. Filtering here is
+// what keeps a missing UV/visibility/precip reading from dragging the median.
+function finiteValues(values: Array<number | null | undefined>): number[] {
+  return values.filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value)
+  );
+}
+
+function medianOr(values: Array<number | null | undefined>, fallback: number): number {
+  const finite = finiteValues(values);
+  return finite.length > 0 ? median(finite) : fallback;
+}
+
+function maxOr(values: Array<number | null | undefined>, fallback: number): number {
+  const finite = finiteValues(values);
+  return finite.length > 0 ? Math.max(...finite) : fallback;
+}
+
 // Medians of two provider values can produce long floats (e.g. (30.3+30.33)/2 = 30.315);
 // cap precision at one decimal so temperature displays stay clean across every consumer
 function roundTo1Decimal(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-// The merged label must belong to the winning code: taking entries[0]'s label lets a
-// single provider's unmapped-condition fallback ("Unknown") leak into the whole payload
-// Condition codes are plain strings in NormalizedWeather; the cast is safe because
-// every producer derives codes from getCondition(), which only emits MusimConditions
+function roundInt(value: number): number {
+  return Math.round(value);
+}
+
+// The merged label must belong to the winning code. Provider-specific labels
+// ("Mainly clear", "Scattered clouds") differ for the same canonical code, so
+// prefer the single canonical label for a stable UI.
 function labelForCode(
   code: string,
   candidates: Array<{ code: string; label: string }>
 ): string {
-  return candidates.find((c) => c.code === code)?.label ?? MUSIM_LABELS[code as MusimCondition];
+  return (
+    MUSIM_LABELS[code as MusimCondition] ??
+    candidates.find((c) => c.code === code)?.label ??
+    code
+  );
 }
 
 function majorityVote<T>(values: T[]): T {
@@ -48,7 +69,7 @@ function majorityVote<T>(values: T[]): T {
   return best;
 }
 
-function circularMedian(angles: number[]): number {
+function circularMean(angles: number[]): number {
   if (angles.length === 0) return 0;
   if (angles.length === 1) return angles[0];
 
@@ -67,10 +88,20 @@ function circularMedian(angles: number[]): number {
   return Math.round(avg);
 }
 
+function firstNonEmpty(values: string[]): string {
+  return values.find((value) => value.length > 0) ?? "";
+}
+
+function confidenceForCount(count: number): Confidence {
+  if (count >= 3) return "high";
+  if (count === 2) return "medium";
+  return "low";
+}
+
 function mergeDaily(
-  allDaily: Array<{ day: NormalizedWeather["daily"][number]; providerCount: number }>
+  allDaily: Array<{ day: PartialWeather["daily"][number]; providerCount: number }>
 ): NormalizedWeather["daily"] {
-  const byDate = new Map<string, Array<{ day: NormalizedWeather["daily"][number]; providerCount: number }>>();
+  const byDate = new Map<string, Array<{ day: PartialWeather["daily"][number]; providerCount: number }>>();
 
   for (const entry of allDaily) {
     const existing = byDate.get(entry.day.date);
@@ -87,37 +118,34 @@ function mergeDaily(
     const minTemps = entries.map((e) => e.day.temperatureMinC);
     const precips = entries.map((e) => e.day.precipitationProbability);
     const conditions = entries.map((e) => e.day.condition.code);
-    const providerCount = Math.max(...entries.map((e) => e.providerCount));
+    const winningCode = majorityVote(conditions);
 
     merged.push({
       date,
-      temperatureMaxC: roundTo1Decimal(median(temps)),
-      temperatureMinC: roundTo1Decimal(median(minTemps)),
-      precipitationProbability: median(precips),
+      temperatureMaxC: roundTo1Decimal(medianOr(temps, 0)),
+      temperatureMinC: roundTo1Decimal(medianOr(minTemps, 0)),
+      precipitationProbability: roundInt(medianOr(precips, 0)),
       condition: {
-        code: majorityVote(conditions),
+        code: winningCode,
         label: labelForCode(
-          majorityVote(conditions),
+          winningCode,
           entries.map((e) => e.day.condition)
         ),
       },
-      sunrise: entries[0].day.sunrise,
-      sunset: entries[0].day.sunset,
+      // Providers disagree on which days expose astro data (OpenWeather's free
+      // tier has none), so take the first provider that actually supplied it.
+      sunrise: firstNonEmpty(entries.map((e) => e.day.sunrise)),
+      sunset: firstNonEmpty(entries.map((e) => e.day.sunset)),
+      // Confidence is per date, matching design/decisions.md: days 4-8 often
+      // only have Open-Meteo coverage and should surface as low confidence.
+      confidence: confidenceForCount(entries.length),
     });
   }
 
   return merged.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function confidenceForCount(count: number): "high" | "medium" | "low" {
-  if (count >= 3) return "high";
-  if (count === 2) return "medium";
-  return "low";
-}
-
-export function mergeWeather(
-  partials: Array<PartialWeather>
-): NormalizedWeather {
+export function mergeWeather(partials: PartialWeather[]): NormalizedWeather {
   if (partials.length === 0) {
     throw new Error("Cannot merge zero partials");
   }
@@ -125,16 +153,20 @@ export function mergeWeather(
   const succeededCount = partials.length;
 
   const current = {
-    temperatureC: roundTo1Decimal(median(partials.map((p) => p.current.temperatureC))),
-    feelsLikeC: roundTo1Decimal(median(partials.map((p) => p.current.feelsLikeC))),
-    humidity: median(partials.map((p) => p.current.humidity)),
-    pressureHpa: median(partials.map((p) => p.current.pressureHpa)),
-    visibilityKm: median(partials.map((p) => p.current.visibilityKm)),
-    precipitationProbability: median(partials.map((p) => p.current.precipitationProbability)),
-    uvIndex: Math.max(...partials.map((p) => p.current.uvIndex)),
+    temperatureC: roundTo1Decimal(medianOr(partials.map((p) => p.current.temperatureC), 0)),
+    feelsLikeC: roundTo1Decimal(medianOr(partials.map((p) => p.current.feelsLikeC), 0)),
+    humidity: roundInt(medianOr(partials.map((p) => p.current.humidity), 0)),
+    pressureHpa: roundInt(medianOr(partials.map((p) => p.current.pressureHpa), 0)),
+    visibilityKm: roundTo1Decimal(medianOr(partials.map((p) => p.current.visibilityKm), 10)),
+    precipitationProbability: roundInt(
+      medianOr(partials.map((p) => p.current.precipitationProbability), 0)
+    ),
+    uvIndex: roundInt(maxOr(partials.map((p) => p.current.uvIndex), 0)),
     wind: {
-      speedKmh: median(partials.map((p) => p.current.wind.speedKmh)),
-      directionDegrees: circularMedian(partials.map((p) => p.current.wind.directionDegrees)),
+      speedKmh: roundTo1Decimal(medianOr(partials.map((p) => p.current.wind.speedKmh), 0)),
+      directionDegrees: circularMean(
+        finiteValues(partials.map((p) => p.current.wind.directionDegrees))
+      ),
       directionLabel: "",
     },
     condition: {
@@ -153,7 +185,7 @@ export function mergeWeather(
   current.wind.directionLabel = dirs[idx];
 
   // Merge daily per-day with independent confidence
-  const allDailyEntries: Array<{ day: NormalizedWeather["daily"][number]; providerCount: number }> = [];
+  const allDailyEntries: Array<{ day: PartialWeather["daily"][number]; providerCount: number }> = [];
   for (const partial of partials) {
     for (const day of partial.daily) {
       allDailyEntries.push({ day, providerCount: succeededCount });
@@ -176,14 +208,11 @@ export function mergeWeather(
 }
 
 export function computeDayConfidence(
-  dayIndex: number,
-  allPartials: Array<PartialWeather>
-): "high" | "medium" | "low" {
-  let count = 0;
-  for (const partial of allPartials) {
-    if (partial.daily[dayIndex]) {
-      count++;
-    }
-  }
+  date: string,
+  allPartials: PartialWeather[]
+): Confidence {
+  const count = allPartials.filter((partial) =>
+    partial.daily.some((day) => day.date === date)
+  ).length;
   return confidenceForCount(count);
 }

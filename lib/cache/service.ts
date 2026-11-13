@@ -3,15 +3,40 @@ import { getLatestWeatherCache, getLocationByKey } from "@/lib/db/queries";
 import { refresh } from "@/lib/weather/collector";
 import type { NormalizedWeather } from "@/lib/weather/types";
 import { CURRENT_SCHEMA_VERSION } from "@/lib/weather/types";
+import { getConfig } from "@/lib/config/env";
 
-const FRESHNESS_HOURS = Number(process.env.CACHE_FRESHNESS_HOURS) || 6;
+export type CacheStatus = "fresh" | "stale" | "missing";
 
-type CacheStatus = "fresh" | "stale" | "missing";
+type CacheRow = {
+  normalizedData: string;
+  fetchedAt: string;
+  expiresAt?: string | null;
+  schemaVersion: number;
+};
 
-function getCacheStatus(fetchedAt: string | null | undefined): CacheStatus {
-  if (!fetchedAt) return "missing";
+function isMemoryFresh(fetchedAt: string): boolean {
   const ageMs = Date.now() - new Date(fetchedAt).getTime();
-  return ageMs < FRESHNESS_HOURS * 3_600_000 ? "fresh" : "stale";
+  return ageMs < getConfig().cacheFreshnessHours * 3_600_000;
+}
+
+function isRowFresh(row: CacheRow): boolean {
+  // expiresAt is written by the collector alongside the next fetch time, so a
+  // request and the worker share one definition of "fresh". Fall back for rows
+  // written by older versions that still had a usable timestamp.
+  if (row.expiresAt) {
+    return Date.now() < new Date(row.expiresAt).getTime();
+  }
+  return isMemoryFresh(row.fetchedAt);
+}
+
+function parsePayload(row: CacheRow): NormalizedWeather | null {
+  try {
+    return JSON.parse(row.normalizedData) as NormalizedWeather;
+  } catch {
+    // A truncated JSON payload must be treated as a miss, not crash the route
+    // forever; the next successful refresh replaces the row.
+    return null;
+  }
 }
 
 const inFlight = new Map<string, Promise<void>>();
@@ -20,7 +45,9 @@ async function runRefreshOnce(locationKey: string): Promise<void> {
   if (inFlight.has(locationKey)) {
     return inFlight.get(locationKey)!;
   }
-  const p = refresh(locationKey).finally(() => inFlight.delete(locationKey));
+  const p = refresh(locationKey)
+    .then(() => invalidate(locationKey))
+    .finally(() => inFlight.delete(locationKey));
   inFlight.set(locationKey, p);
   return p;
 }
@@ -37,10 +64,12 @@ async function getWeatherInternal(
 
   // 1. Check memory cache
   const memData = weatherMemoryCache.get(cacheKey);
-  if (memData) {
-    if (getCacheStatus(memData.fetchedAt) === "fresh" && memData.schemaVersion === CURRENT_SCHEMA_VERSION) {
-      return { weather: memData, cacheStatus: "fresh" };
-    }
+  if (
+    memData &&
+    isMemoryFresh(memData.fetchedAt) &&
+    memData.schemaVersion === CURRENT_SCHEMA_VERSION
+  ) {
+    return { weather: memData, cacheStatus: "fresh" };
   }
 
   // 2. Check SQLite
@@ -50,33 +79,45 @@ async function getWeatherInternal(
   }
 
   const dbRow = getLatestWeatherCache(location.id);
+  const dbData = dbRow ? parsePayload(dbRow) : null;
 
-  if (dbRow && dbRow.schemaVersion === CURRENT_SCHEMA_VERSION) {
-    const dbData = JSON.parse(dbRow.normalizedData) as NormalizedWeather;
-    const status = getCacheStatus(dbRow.fetchedAt);
-
-    if (status === "fresh") {
+  if (dbRow && dbData && dbRow.schemaVersion === CURRENT_SCHEMA_VERSION) {
+    if (isRowFresh(dbRow)) {
       weatherMemoryCache.set(cacheKey, dbData);
       return { weather: dbData, cacheStatus: "fresh" };
-    } else if (status === "stale") {
-      weatherMemoryCache.set(cacheKey, dbData);
-      // Fire background refresh, do not await
-      runRefreshOnce(locationKey).catch((err) => {
-        console.error(`Background refresh failed for ${locationKey}:`, err);
-      });
-      return { weather: dbData, cacheStatus: "stale" };
     }
+
+    weatherMemoryCache.set(cacheKey, dbData);
+    // Fire background refresh, do not await
+    runRefreshOnce(locationKey).catch((err) => {
+      console.error(`Background refresh failed for ${locationKey}:`, err);
+    });
+    return { weather: dbData, cacheStatus: "stale" };
   }
 
-  // 3. Missing or schema mismatch
-  await runRefreshOnce(locationKey);
+  // 3. Missing, corrupt, or schema mismatch. Try a refresh, but keep serving
+  // the old payload if providers are down (especially important right after a
+  // schema-version bump, when every location needs an on-demand refresh).
+  try {
+    await runRefreshOnce(locationKey);
+  } catch (err) {
+    if (dbData) {
+      weatherMemoryCache.set(cacheKey, dbData);
+      return { weather: dbData, cacheStatus: "stale" };
+    }
+    throw err;
+  }
 
   const newDbRow = getLatestWeatherCache(location.id);
-  if (!newDbRow || newDbRow.schemaVersion < CURRENT_SCHEMA_VERSION) {
+  const newData = newDbRow ? parsePayload(newDbRow) : null;
+  if (!newDbRow || !newData || newDbRow.schemaVersion !== CURRENT_SCHEMA_VERSION) {
+    if (dbData) {
+      weatherMemoryCache.set(cacheKey, dbData);
+      return { weather: dbData, cacheStatus: "stale" };
+    }
     throw new Error("Failed to fetch weather data");
   }
 
-  const newData = JSON.parse(newDbRow.normalizedData) as NormalizedWeather;
   weatherMemoryCache.set(cacheKey, newData);
   // Reported as "fresh" rather than "missing": after a successful awaited refresh the data is brand-new
   return { weather: newData, cacheStatus: "fresh" };

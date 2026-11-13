@@ -1,4 +1,5 @@
 import type { NormalizedWeather } from "@/lib/weather/types";
+import { getConfig } from "@/lib/config/env";
 
 export class LRUCache<V> {
   private maxSize: number;
@@ -46,6 +47,6 @@ export class LRUCache<V> {
   }
 }
 
-const MEMORY_CACHE_MAX_SIZE = Number(process.env.MEMORY_CACHE_MAX_SIZE) || 100;
-
-export const weatherMemoryCache = new LRUCache<NormalizedWeather>(MEMORY_CACHE_MAX_SIZE);
+export const weatherMemoryCache = new LRUCache<NormalizedWeather>(
+  getConfig().memoryCacheMaxSize
+);
