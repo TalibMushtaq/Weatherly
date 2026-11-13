@@ -1,34 +1,12 @@
-import { desc, eq } from "drizzle-orm";
-import { db } from "@/lib/db/client";
-import { providerSnapshots } from "@/lib/db/schema";
-import { getLocationByKey, getLatestWeatherCache } from "@/lib/db/queries";
-import { getWeatherWithStatus } from "@/lib/cache/service";
+import { z } from "zod";
+import { getLatestWeatherCache, getLocationByKey, getProviderSnapshotsSince } from "@/lib/db/queries";
+import { getWeatherWithStatus, type CacheStatus } from "@/lib/cache/service";
 import { activateLocation as activateLocationRow } from "@/lib/locations/service";
-import { refresh } from "@/lib/weather/collector";
+import { redactSecrets } from "@/lib/log/redact";
+import type { ProviderSourceData } from "@/lib/weather/contract";
 import type { NormalizedWeather } from "@/lib/weather/types";
 
-type CacheStatus = "fresh" | "stale" | "missing";
-
-export type ProviderSourceData = {
-  locationKey: string;
-  fetchedAt: string;
-  nextRefreshAt: string | null;
-  mergedValues: NormalizedWeather["current"];
-  providers: Array<{
-    name: string;
-    success: boolean;
-    latencyMs: number | null;
-    errorMessage: string | null;
-    rawValues?: {
-      temperatureC: number;
-      humidity: number;
-      pressureHpa: number;
-      windSpeedKmh: number;
-      uvIndex: number;
-    };
-  }>;
-  mergeStrategies: Record<string, string>;
-};
+export type { ProviderSourceData } from "@/lib/weather/contract";
 
 export const MERGE_STRATEGIES: Record<string, string> = {
   temperature: "median",
@@ -42,6 +20,10 @@ export const MERGE_STRATEGIES: Record<string, string> = {
   windDirection: "circular-mean",
   condition: "majority",
 };
+
+// Snapshots are written at the start of a refresh and the cache row at the end,
+// so a small window comfortably covers one run without picking up stale rows.
+const SNAPSHOT_WINDOW_MINUTES = 15;
 
 export async function getWeather(
   locationKey: string
@@ -72,15 +54,13 @@ export function getSourceData(locationKey: string): ProviderSourceData | null {
   const cache = getLatestWeatherCache(loc.id);
   if (!cache) return null;
 
-  const parsed = JSON.parse(cache.normalizedData) as NormalizedWeather;
+  const parsed = safeParseWeather(cache.normalizedData);
+  if (!parsed) return null;
 
-  const rows = db
-    .select()
-    .from(providerSnapshots)
-    .where(eq(providerSnapshots.locationId, loc.id))
-    .orderBy(desc(providerSnapshots.fetchedAt))
-    .limit(50)
-    .all();
+  const since = new Date(
+    new Date(cache.fetchedAt).getTime() - SNAPSHOT_WINDOW_MINUTES * 60 * 1000
+  ).toISOString();
+  const rows = getProviderSnapshotsSince(loc.id, since);
 
   // Rows arrive newest-first; the first occurrence per provider is its newest snapshot
   const seen = new Set<string>();
@@ -108,32 +88,38 @@ export function getSourceData(locationKey: string): ProviderSourceData | null {
   };
 }
 
-export async function requestRefresh(locationKey: string): Promise<void> {
-  await refresh(locationKey);
+function safeParseWeather(raw: string): NormalizedWeather | null {
+  try {
+    return JSON.parse(raw) as NormalizedWeather;
+  } catch {
+    return null;
+  }
 }
 
-// OpenWeather error strings embed request URLs containing the appid key, and these messages reach the public sources endpoint
-function redactSecrets(message: string | null): string | null {
-  if (!message) return null;
-  let result = message;
-  for (const secret of [process.env.OPENWEATHER_API_KEY, process.env.WEATHERAPI_API_KEY]) {
-    if (secret) result = result.replaceAll(secret, "[REDACTED]");
-  }
-  return result;
-}
+// Raw provider error strings are redacted before they reach the public sources endpoint
+const RawCurrentSchema = z.object({
+  current: z.object({
+    temperature: z.number(),
+    humidity: z.number(),
+    pressure: z.number(),
+    windSpeed: z.number(),
+    // OpenWeather's free tier now emits null instead of a fake zero.
+    uvIndex: z.number().nullable().optional(),
+  }),
+});
 
 function parseRawValues(rawData: string): ProviderSourceData["providers"][number]["rawValues"] {
   try {
-    // Provider current fields are already canonical units; this is a pure rename
-    const parsed = JSON.parse(rawData) as { current?: Record<string, unknown> };
+    // Provider current fields are already canonical units; this is a pure rename.
+    // Validating keeps a malformed snapshot from producing NaN in the nerd view.
+    const parsed = RawCurrentSchema.parse(JSON.parse(rawData));
     const c = parsed.current;
-    if (!c) return undefined;
     return {
-      temperatureC: c.temperature as number,
-      humidity: c.humidity as number,
-      pressureHpa: c.pressure as number,
-      windSpeedKmh: c.windSpeed as number,
-      uvIndex: c.uvIndex as number,
+      temperatureC: c.temperature,
+      humidity: c.humidity,
+      pressureHpa: c.pressure,
+      windSpeedKmh: c.windSpeed,
+      uvIndex: c.uvIndex ?? null,
     };
   } catch {
     return undefined;
