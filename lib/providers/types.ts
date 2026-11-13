@@ -3,9 +3,11 @@ export interface ProviderWeatherCurrent {
   feelsLike: number;
   humidity: number;
   pressure: number;
-  visibility: number;
-  precipitationProbability: number;
-  uvIndex: number;
+  // Free tiers do not all expose these. null means "not reported", which the
+  // merge excludes; 0 would incorrectly count as a real observation.
+  visibility: number | null;
+  precipitationProbability: number | null;
+  uvIndex: number | null;
   windSpeed: number;
   windDirectionDegrees: number;
   conditionCode: string;

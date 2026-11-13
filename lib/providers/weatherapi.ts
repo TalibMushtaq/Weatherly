@@ -1,11 +1,7 @@
 import { z } from "zod";
 import type { WeatherProvider, ProviderWeather } from "./types";
 import { getCondition } from "@/lib/weather/conditions";
-
-const PROVIDER_TIMEOUT_MS = Number(process.env.PROVIDER_TIMEOUT_MS) || 8000;
-
-// Free tier: daily forecast capped at 3 days. Paid tier required for 8-day daily.
-const FORECAST_DAY_COVERAGE = 3;
+import { fetchJson } from "./http";
 
 const WeatherConditionSchema = z.object({
   text: z.string(),
@@ -22,7 +18,16 @@ const CurrentSchema = z.object({
   wind_kph: z.number(),
   wind_degree: z.number(),
   uv: z.number(),
+  // Local wall-clock timestamp; used to pick the matching hourly rain chance.
+  // Optional so a partial response falls back to the daily chance instead of
+  // failing the whole provider.
+  last_updated: z.string().optional(),
   condition: WeatherConditionSchema,
+});
+
+const ForecastHourSchema = z.object({
+  time: z.string(),
+  chance_of_rain: z.number(),
 });
 
 const ForecastDaySchema = z.object({
@@ -33,6 +38,8 @@ const ForecastDaySchema = z.object({
     daily_chance_of_rain: z.number(),
     condition: WeatherConditionSchema,
   }),
+  // Optional so older/partial responses still normalize.
+  hour: z.array(ForecastHourSchema).optional(),
   astro: z.object({
     sunrise: z.string(),
     sunset: z.string(),
@@ -103,6 +110,17 @@ function astroTimeToUtcIso(date: string, timeStr: string, timezone: string): str
   }
 }
 
+function currentChanceOfRain(
+  day: z.infer<typeof ForecastDaySchema>,
+  lastUpdated: string
+): number {
+  // "YYYY-MM-DD HH:mm" -> compare the hour prefix, which is stable across
+  // minute rounding between current.last_updated and the hourly slot.
+  const prefix = lastUpdated.slice(0, 13);
+  const hour = day.hour?.find((entry) => entry.time.slice(0, 13) === prefix);
+  return hour?.chance_of_rain ?? day.day.daily_chance_of_rain;
+}
+
 export const weatherApiProvider: WeatherProvider = {
   name: "weatherapi",
 
@@ -112,58 +130,48 @@ export const weatherApiProvider: WeatherProvider = {
       throw new Error("WEATHERAPI_API_KEY not configured");
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+    const url = `https://api.weatherapi.com/v1/forecast.json?key=${apiKey}&q=${latitude},${longitude}&days=3&aqi=no&alerts=no`;
+    const raw = await fetchJson<unknown>(url, { provider: "WeatherAPI" });
+    const parsed = WeatherAPIResponseSchema.parse(raw);
 
-    try {
-      const url = `https://api.weatherapi.com/v1/forecast.json?key=${apiKey}&q=${latitude},${longitude}&days=3&aqi=no&alerts=no`;
-      const response = await fetch(url, { signal: controller.signal });
+    const condition = mapCondition(parsed.current.condition.code);
+    const now = new Date().toISOString();
+    const timezone = parsed.location.tz_id;
+    const today = parsed.forecast.forecastday[0];
 
-      if (!response.ok) {
-        throw new Error(`WeatherAPI error: ${response.status}`);
-      }
-
-      const raw = await response.json();
-      const parsed = WeatherAPIResponseSchema.parse(raw);
-
-      const condition = mapCondition(parsed.current.condition.code);
-      const now = new Date().toISOString();
-      const timezone = parsed.location.tz_id;
-
-      const daily = parsed.forecast.forecastday.map((day) => {
-        const dailyCondition = mapCondition(day.day.condition.code);
-        return {
-          date: day.date,
-          temperatureMax: day.day.maxtemp_c,
-          temperatureMin: day.day.mintemp_c,
-          precipitationProbability: day.day.daily_chance_of_rain,
-          conditionCode: dailyCondition.code,
-          conditionLabel: dailyCondition.label,
-          sunrise: astroTimeToUtcIso(day.date, day.astro.sunrise, timezone),
-          sunset: astroTimeToUtcIso(day.date, day.astro.sunset, timezone),
-        };
-      });
-
+    const daily = parsed.forecast.forecastday.map((day) => {
+      const dailyCondition = mapCondition(day.day.condition.code);
       return {
-        provider: "weatherapi",
-        fetchedAt: now,
-        current: {
-          temperature: parsed.current.temp_c,
-          feelsLike: parsed.current.feelslike_c,
-          humidity: parsed.current.humidity,
-          pressure: parsed.current.pressure_mb,
-          visibility: parsed.current.vis_km,
-          precipitationProbability: 0,
-          uvIndex: parsed.current.uv,
-          windSpeed: parsed.current.wind_kph,
-          windDirectionDegrees: parsed.current.wind_degree,
-          conditionCode: condition.code,
-          conditionLabel: condition.label,
-        },
-        daily,
+        date: day.date,
+        temperatureMax: day.day.maxtemp_c,
+        temperatureMin: day.day.mintemp_c,
+        precipitationProbability: day.day.daily_chance_of_rain,
+        conditionCode: dailyCondition.code,
+        conditionLabel: dailyCondition.label,
+        sunrise: astroTimeToUtcIso(day.date, day.astro.sunrise, timezone),
+        sunset: astroTimeToUtcIso(day.date, day.astro.sunset, timezone),
       };
-    } finally {
-      clearTimeout(timeout);
-    }
+    });
+
+    return {
+      provider: "weatherapi",
+      fetchedAt: now,
+      current: {
+        temperature: parsed.current.temp_c,
+        feelsLike: parsed.current.feelslike_c,
+        humidity: parsed.current.humidity,
+        pressure: parsed.current.pressure_mb,
+        visibility: parsed.current.vis_km,
+        precipitationProbability: today
+          ? currentChanceOfRain(today, parsed.current.last_updated ?? "")
+          : null,
+        uvIndex: parsed.current.uv,
+        windSpeed: parsed.current.wind_kph,
+        windDirectionDegrees: parsed.current.wind_degree,
+        conditionCode: condition.code,
+        conditionLabel: condition.label,
+      },
+      daily,
+    };
   },
 };

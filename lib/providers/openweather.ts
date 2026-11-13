@@ -1,12 +1,7 @@
 import { z } from "zod";
 import type { WeatherProvider, ProviderWeather } from "./types";
 import { getCondition } from "@/lib/weather/conditions";
-
-const PROVIDER_TIMEOUT_MS = Number(process.env.PROVIDER_TIMEOUT_MS) || 8000;
-
-// Free tier: 5-day / 3-hour forecast only. One Call 3.0 (paid) required for 8-day daily.
-// On free tier we get 40 entries (every 3h for 5 days), aggregated into ~5 daily rows.
-const FORECAST_DAY_COVERAGE = 5;
+import { fetchJson } from "./http";
 
 const OWConditionSchema = z.object({
   id: z.number(),
@@ -44,6 +39,15 @@ const ForecastItemSchema = z.object({
 
 const ForecastResponseSchema = z.object({
   list: z.array(ForecastItemSchema),
+  // The free forecast endpoint returns the location's UTC offset and today's
+  // astro times under `city`; we need the offset to bucket items into local days.
+  city: z
+    .object({
+      timezone: z.number(),
+      sunrise: z.number().optional(),
+      sunset: z.number().optional(),
+    })
+    .optional(),
 });
 
 function mapCondition(owCode: number): { code: string; label: string } {
@@ -54,17 +58,27 @@ function toUtcIso(epochSec: number): string {
   return new Date(epochSec * 1000).toISOString();
 }
 
-function dateKey(epochSec: number): string {
-  return new Date(epochSec * 1000).toISOString().slice(0, 10);
+// Bucket by the location's local date, not UTC. A 01:00 JST fetch belongs to
+// the new local day even though UTC is still on the previous one.
+function dateKey(epochSec: number, offsetSeconds: number): string {
+  return new Date((epochSec + offsetSeconds) * 1000).toISOString().slice(0, 10);
 }
 
 function aggregateDaily(
-  items: z.infer<typeof ForecastItemSchema>[]
+  items: z.infer<typeof ForecastItemSchema>[],
+  offsetSeconds: number,
+  sunriseIso: string,
+  sunsetIso: string
 ): ProviderWeather["daily"] {
   const byDay = new Map<string, z.infer<typeof ForecastItemSchema>[]>();
+  const todayKey = dateKey(Date.now() / 1000, offsetSeconds);
 
   for (const item of items) {
-    const key = dateKey(item.dt);
+    const key = dateKey(item.dt, offsetSeconds);
+    // Free-tier lists often start with a partial UTC day; anything before the
+    // location's current local date would overwrite today with yesterday.
+    if (key < todayKey) continue;
+
     const existing = byDay.get(key);
     if (existing) {
       existing.push(item);
@@ -87,12 +101,32 @@ function aggregateDaily(
       precipitationProbability: Math.round(maxPop * 100),
       conditionCode: midCondition.code,
       conditionLabel: midCondition.label,
-      sunrise: "",
-      sunset: "",
+      // The free forecast only exposes astro times for the current day.
+      sunrise: date === todayKey ? sunriseIso : "",
+      sunset: date === todayKey ? sunsetIso : "",
     });
   }
 
   return daily.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function nearestPrecipitationProbability(
+  items: z.infer<typeof ForecastItemSchema>[],
+  nowSec: number
+): number | null {
+  if (items.length === 0) return null;
+
+  let nearest = items[0];
+  for (const item of items) {
+    if (Math.abs(item.dt - nowSec) < Math.abs(nearest.dt - nowSec)) {
+      nearest = item;
+    }
+  }
+  return Math.round(nearest.pop * 100);
+}
+
+function roundTo1Decimal(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 export const openWeatherProvider: WeatherProvider = {
@@ -104,59 +138,46 @@ export const openWeatherProvider: WeatherProvider = {
       throw new Error("OPENWEATHER_API_KEY not configured");
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+    const [current, forecast] = await Promise.all([
+      fetchJson<unknown>(
+        `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`,
+        { provider: "OpenWeather" }
+      ).then((raw) => CurrentResponseSchema.parse(raw)),
+      fetchJson<unknown>(
+        `https://api.openweathermap.org/data/2.5/forecast?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`,
+        { provider: "OpenWeather" }
+      ).then((raw) => ForecastResponseSchema.parse(raw)),
+    ]);
 
-    try {
-      const [currentRes, forecastRes] = await Promise.all([
-        fetch(
-          `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`,
-          { signal: controller.signal }
+    const condition = mapCondition(current.weather[0]?.id ?? 800);
+    const now = new Date().toISOString();
+    const offsetSeconds = forecast.city?.timezone ?? 0;
+    const sunriseIso = forecast.city?.sunrise ? toUtcIso(forecast.city.sunrise) : "";
+    const sunsetIso = forecast.city?.sunset ? toUtcIso(forecast.city.sunset) : "";
+
+    const daily = aggregateDaily(forecast.list, offsetSeconds, sunriseIso, sunsetIso);
+
+    return {
+      provider: "openweather",
+      fetchedAt: now,
+      current: {
+        temperature: current.main.temp,
+        feelsLike: current.main.feels_like,
+        humidity: current.main.humidity,
+        pressure: current.main.pressure,
+        visibility: current.visibility === undefined ? null : current.visibility / 1000,
+        precipitationProbability: nearestPrecipitationProbability(
+          forecast.list,
+          Date.now() / 1000
         ),
-        fetch(
-          `https://api.openweathermap.org/data/2.5/forecast?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`,
-          { signal: controller.signal }
-        ),
-      ]);
-
-      if (!currentRes.ok) {
-        throw new Error(`OpenWeather current error: ${currentRes.status}`);
-      }
-      if (!forecastRes.ok) {
-        throw new Error(`OpenWeather forecast error: ${forecastRes.status}`);
-      }
-
-      const currentRaw = await currentRes.json();
-      const forecastRaw = await forecastRes.json();
-
-      const current = CurrentResponseSchema.parse(currentRaw);
-      const forecast = ForecastResponseSchema.parse(forecastRaw);
-
-      const condition = mapCondition(current.weather[0]?.id ?? 800);
-      const now = new Date().toISOString();
-
-      const daily = aggregateDaily(forecast.list);
-
-      return {
-        provider: "openweather",
-        fetchedAt: now,
-        current: {
-          temperature: current.main.temp,
-          feelsLike: current.main.feels_like,
-          humidity: current.main.humidity,
-          pressure: current.main.pressure,
-          visibility: (current.visibility ?? 10000) / 1000,
-          precipitationProbability: 0,
-          uvIndex: 0,
-          windSpeed: current.wind.speed * 3.6,
-          windDirectionDegrees: current.wind.deg,
-          conditionCode: condition.code,
-          conditionLabel: condition.label,
-        },
-        daily,
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
+        // Current UV is a One Call (paid) field; free-tier weather has no value.
+        uvIndex: null,
+        windSpeed: roundTo1Decimal(current.wind.speed * 3.6),
+        windDirectionDegrees: current.wind.deg,
+        conditionCode: condition.code,
+        conditionLabel: condition.label,
+      },
+      daily,
+    };
   },
 };
