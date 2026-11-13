@@ -1,20 +1,29 @@
 import { sql } from "drizzle-orm";
-import { sqliteTable, text, integer, real, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  doublePrecision,
+  boolean,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 
-export const locations = sqliteTable(
+export const locations = pgTable(
   "locations",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     locationKey: text("location_key").notNull(),
     name: text("name").notNull(),
     country: text("country"),
     countryCode: text("country_code"),
     adminArea: text("admin_area"),
-    latitude: real("latitude").notNull(),
-    longitude: real("longitude").notNull(),
+    latitude: doublePrecision("latitude").notNull(),
+    longitude: doublePrecision("longitude").notNull(),
     timezone: text("timezone").notNull(),
 
-    isActive: integer("is_active", { mode: "boolean" }).notNull().default(false),
+    isActive: boolean("is_active").notNull().default(false),
 
     lastRequestedAt: text("last_requested_at"),
     lastFetchedAt: text("last_fetched_at"),
@@ -33,13 +42,13 @@ export const locations = sqliteTable(
   ]
 );
 
-export const weatherCache = sqliteTable(
+export const weatherCache = pgTable(
   "weather_cache",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     locationId: integer("location_id")
       .notNull()
-      .references(() => locations.id),
+      .references(() => locations.id, { onDelete: "cascade" }),
     normalizedData: text("normalized_data").notNull(),
     schemaVersion: integer("schema_version").notNull().default(1),
     fetchedAt: text("fetched_at").notNull(),
@@ -54,15 +63,15 @@ export const weatherCache = sqliteTable(
   ]
 );
 
-export const providerSnapshots = sqliteTable(
+export const providerSnapshots = pgTable(
   "provider_snapshots",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     locationId: integer("location_id")
       .notNull()
-      .references(() => locations.id),
+      .references(() => locations.id, { onDelete: "cascade" }),
     provider: text("provider").notNull(),
-    success: integer("success", { mode: "boolean" }).notNull(),
+    success: boolean("success").notNull(),
     errorMessage: text("error_message"),
     latencyMs: integer("latency_ms"),
     rawData: text("raw_data"),
@@ -76,12 +85,14 @@ export const providerSnapshots = sqliteTable(
   ]
 );
 
-export const refreshRuns = sqliteTable(
+export const refreshRuns = pgTable(
   "refresh_runs",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     // Nullable so worker-level "global" overlap-guard runs can be recorded without a location
-    locationId: integer("location_id").references(() => locations.id),
+    locationId: integer("location_id").references(() => locations.id, {
+      onDelete: "set null",
+    }),
     startedAt: text("started_at").notNull(),
     completedAt: text("completed_at"),
     providersAttempted: integer("providers_attempted"),

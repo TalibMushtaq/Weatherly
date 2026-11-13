@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getHealthSnapshot, getRefreshRunSummary } from "@/lib/db/queries";
 import { getConfig } from "@/lib/config/env";
 import { logger } from "@/lib/log/logger";
+import { weatherMemoryCache } from "@/lib/cache/memory";
 
 // Health must observe the live database and last run, never a build-time snapshot.
 export const dynamic = "force-dynamic";
@@ -10,10 +11,10 @@ export async function GET() {
   const startedAt = Date.now();
 
   try {
-    const snapshot = getHealthSnapshot();
+    const snapshot = await getHealthSnapshot();
     const config = getConfig();
     const lastRun = snapshot.lastRun;
-    const refreshSummary = getRefreshRunSummary(
+    const refreshSummary = await getRefreshRunSummary(
       new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
     );
 
@@ -41,6 +42,7 @@ export async function GET() {
           windowHours: 24,
           ...refreshSummary,
         },
+        memoryCache: weatherMemoryCache.stats(),
         providers: {
           "open-meteo": config.openMeteoEnabled,
           openweather: config.openweatherEnabled && Boolean(process.env.OPENWEATHER_API_KEY),

@@ -41,8 +41,8 @@ describe("GET /api/weather/[locationKey]/sources", () => {
   });
 
   it("returns telemetry when cache data exists", async () => {
-    vi.mocked(queries.locationExists).mockReturnValue(true);
-    vi.mocked(weatherService.getSourceData).mockReturnValue(SOURCE_DATA);
+    vi.mocked(queries.locationExists).mockResolvedValue(true);
+    vi.mocked(weatherService.getSourceData).mockResolvedValue(SOURCE_DATA);
 
     const response = await GET(
       new NextRequest("http://localhost/api/weather/tokyo-jp/sources"),
@@ -54,7 +54,7 @@ describe("GET /api/weather/[locationKey]/sources", () => {
   });
 
   it("distinguishes an unknown location from a missing cache row", async () => {
-    vi.mocked(queries.locationExists).mockReturnValue(false);
+    vi.mocked(queries.locationExists).mockResolvedValue(false);
 
     const unknown = await GET(
       new NextRequest("http://localhost/api/weather/nowhere-xx/sources"),
@@ -63,8 +63,8 @@ describe("GET /api/weather/[locationKey]/sources", () => {
     expect(unknown.status).toBe(404);
     expect((await unknown.json()).error.code).toBe("LOCATION_NOT_FOUND");
 
-    vi.mocked(queries.locationExists).mockReturnValue(true);
-    vi.mocked(weatherService.getSourceData).mockReturnValue(null);
+    vi.mocked(queries.locationExists).mockResolvedValue(true);
+    vi.mocked(weatherService.getSourceData).mockResolvedValue(null);
 
     const noData = await GET(
       new NextRequest("http://localhost/api/weather/tokyo-jp/sources"),

@@ -19,7 +19,7 @@ vi.mock("@/lib/locations/service", () => ({
 }));
 
 function mockSnapshotQuery(rows: any[]) {
-  vi.mocked(queries.getProviderSnapshotsSince).mockReturnValue(rows as any);
+  vi.mocked(queries.getProviderSnapshotsSince).mockResolvedValue(rows as any);
 }
 
 describe("weather service", () => {
@@ -74,7 +74,7 @@ describe("weather service", () => {
         weather: mockWeather as any,
         cacheStatus: "stale",
       });
-      vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocationRow as any);
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocationRow as any);
 
       const result = await getWeather("tokyo-jp");
 
@@ -89,7 +89,7 @@ describe("weather service", () => {
         weather: mockWeather as any,
         cacheStatus: "fresh",
       });
-      vi.mocked(queries.getLocationByKey).mockReturnValue({ ...mockLocationRow, nextFetchAt: null } as any);
+      vi.mocked(queries.getLocationByKey).mockResolvedValue({ ...mockLocationRow, nextFetchAt: null } as any);
 
       const result = await getWeather("tokyo-jp");
 
@@ -101,7 +101,7 @@ describe("weather service", () => {
         weather: mockWeather as any,
         cacheStatus: "fresh",
       });
-      vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocationRow as any);
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocationRow as any);
 
       await getWeather("tokyo-jp");
 
@@ -114,7 +114,7 @@ describe("weather service", () => {
         order.push("cache");
         return { weather: mockWeather as any, cacheStatus: "fresh" };
       });
-      vi.mocked(queries.getLocationByKey).mockImplementation(() => {
+      vi.mocked(queries.getLocationByKey).mockImplementation(async () => {
         order.push("location");
         return mockLocationRow as any;
       });
@@ -183,15 +183,15 @@ describe("weather service", () => {
       fetchedAt: "2026-08-23T09:00:00.000Z",
     };
 
-    it("dedupes same-provider snapshots keeping newest, renames rawValues, returns merged values", () => {
-      vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocationRow as any);
-      vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    it("dedupes same-provider snapshots keeping newest, renames rawValues, returns merged values", async () => {
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocationRow as any);
+      vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
         normalizedData: JSON.stringify(mockWeather),
         fetchedAt: "2026-08-23T09:00:00.000Z",
       } as any);
       mockSnapshotQuery([newerOpenMeteoSnapshot, olderOpenMeteoSnapshot, openWeatherFailureSnapshot]);
 
-      const result = getSourceData("tokyo-jp");
+      const result = await getSourceData("tokyo-jp");
 
       expect(result).not.toBeNull();
       expect(result!.locationKey).toBe("tokyo-jp");
@@ -217,43 +217,43 @@ describe("weather service", () => {
       expect(result!.mergeStrategies.windDirection).toBe("circular-mean");
     });
 
-    it("redacts API keys embedded in provider error messages", () => {
+    it("redacts API keys embedded in provider error messages", async () => {
       vi.stubEnv("OPENWEATHER_API_KEY", "sk-test-secret-123");
-      vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocationRow as any);
-      vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocationRow as any);
+      vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
         normalizedData: JSON.stringify(mockWeather),
         fetchedAt: "2026-08-23T09:00:00.000Z",
       } as any);
       mockSnapshotQuery([openWeatherFailureSnapshot]);
 
-      const result = getSourceData("tokyo-jp")!;
+      const result = (await getSourceData("tokyo-jp"))!;
 
       expect(result.providers[0].errorMessage).not.toContain("sk-test-secret-123");
       expect(result.providers[0].errorMessage).toContain("[REDACTED]");
     });
 
-    it("returns null when the location is unknown", () => {
-      vi.mocked(queries.getLocationByKey).mockReturnValue(undefined);
+    it("returns null when the location is unknown", async () => {
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(undefined);
 
-      expect(getSourceData("nowhere-xx")).toBeNull();
+      expect(await getSourceData("nowhere-xx")).toBeNull();
     });
 
-    it("returns null when no cached weather row exists", () => {
-      vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocationRow as any);
-      vi.mocked(queries.getLatestWeatherCache).mockReturnValue(undefined);
+    it("returns null when no cached weather row exists", async () => {
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocationRow as any);
+      vi.mocked(queries.getLatestWeatherCache).mockResolvedValue(undefined);
 
-      expect(getSourceData("tokyo-jp")).toBeNull();
+      expect(await getSourceData("tokyo-jp")).toBeNull();
     });
 
-    it("omits rawValues when rawData does not parse", () => {
-      vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocationRow as any);
-      vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    it("omits rawValues when rawData does not parse", async () => {
+      vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocationRow as any);
+      vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
         normalizedData: JSON.stringify(mockWeather),
         fetchedAt: "2026-08-23T09:00:00.000Z",
       } as any);
       mockSnapshotQuery([{ ...newerOpenMeteoSnapshot, rawData: "{not-json" }]);
 
-      const result = getSourceData("tokyo-jp")!;
+      const result = (await getSourceData("tokyo-jp"))!;
 
       expect(result.providers[0].rawValues).toBeUndefined();
     });

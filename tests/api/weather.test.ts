@@ -50,7 +50,7 @@ describe("GET /api/weather", () => {
     vi.stubEnv("RATE_LIMIT_ENABLED", "false");
     resetConfigForTests();
     resetRateLimitForTests();
-    vi.mocked(weatherService.activateLocation).mockReturnValue({ id: 1, locationKey: "tokyo-jp" });
+    vi.mocked(weatherService.activateLocation).mockResolvedValue({ id: 1, locationKey: "tokyo-jp" });
     vi.mocked(weatherService.getWeather).mockResolvedValue(WEATHER);
   });
 
@@ -77,7 +77,7 @@ describe("GET /api/weather", () => {
   });
 
   it("returns 404 when the location is unknown", async () => {
-    vi.mocked(weatherService.activateLocation).mockReturnValue(null);
+    vi.mocked(weatherService.activateLocation).mockResolvedValue(null);
 
     const response = await GET(getRequest("?location=nowhere-xx"));
 

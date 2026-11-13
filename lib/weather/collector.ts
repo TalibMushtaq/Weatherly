@@ -34,11 +34,11 @@ function nextFetchAt(): string {
 }
 
 export async function refresh(locationKey: string): Promise<void> {
-  const location = db
+  const [location] = await db
     .select()
     .from(locations)
     .where(eq(locations.locationKey, locationKey))
-    .get();
+    .limit(1);
 
   if (!location) {
     throw new Error(`Location not found: ${locationKey}`);
@@ -46,7 +46,7 @@ export async function refresh(locationKey: string): Promise<void> {
 
   // Cross-process guard: the web process and the scheduled worker can both
   // decide to refresh the same location at the same time.
-  const run = acquireRefreshRun(location.id);
+  const run = await acquireRefreshRun(location.id);
   if (!run) {
     logger.info("weather.refresh.skip", { location: locationKey, reason: "already_running" });
     return;
@@ -102,7 +102,7 @@ export async function refresh(locationKey: string): Promise<void> {
       }
 
       const settled = result.value;
-      insertProviderSnapshot({
+      await insertProviderSnapshot({
         locationId: location.id,
         provider: settled.provider,
         success: settled.success,
@@ -129,7 +129,7 @@ export async function refresh(locationKey: string): Promise<void> {
     providersSucceeded = successes.length;
 
     if (successes.length === 0) {
-      completeRefreshRun(run.id, {
+      await completeRefreshRun(run.id, {
         completedAt: new Date().toISOString(),
         providersAttempted,
         providersSucceeded: 0,
@@ -159,8 +159,8 @@ export async function refresh(locationKey: string): Promise<void> {
 
     // Cache payload and location scheduling must move together: a crash between
     // them would leave fresh data that the worker thinks is already due.
-    db.transaction((tx) => {
-      tx.insert(weatherCache)
+    await db.transaction(async (tx) => {
+      await tx.insert(weatherCache)
         .values({
           locationId: location.id,
           normalizedData: JSON.stringify(merged),
@@ -179,23 +179,21 @@ export async function refresh(locationKey: string): Promise<void> {
             expiresAt: expires,
             updatedAt: now,
           },
-        })
-        .run();
+        });
 
-      tx.update(locations)
+      await tx.update(locations)
         .set({
           isActive: true,
           lastFetchedAt: now,
           nextFetchAt: expires,
           updatedAt: now,
         })
-        .where(eq(locations.id, location.id))
-        .run();
+        .where(eq(locations.id, location.id));
     });
 
     logger.info("weather.cache.updated", { location: locationKey, expiresAt: expires });
 
-    completeRefreshRun(run.id, {
+    await completeRefreshRun(run.id, {
       completedAt: new Date().toISOString(),
       providersAttempted,
       providersSucceeded,
@@ -204,7 +202,7 @@ export async function refresh(locationKey: string): Promise<void> {
   } catch (err) {
     // Always close the run row; otherwise the partial unique index blocks the
     // next attempt until the stale-lock reaper runs.
-    completeRefreshRun(run.id, {
+    await completeRefreshRun(run.id, {
       completedAt: new Date().toISOString(),
       providersAttempted,
       providersSucceeded,

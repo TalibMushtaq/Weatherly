@@ -1,7 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { LRUCache } from "@/lib/cache/memory";
 
 describe("LRUCache", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("set then get returns the value", () => {
     const cache = new LRUCache<string>(5);
     cache.set("a", "1");
@@ -40,5 +44,25 @@ describe("LRUCache", () => {
     expect(cache.get("b")).toBeUndefined();
     expect(cache.get("a")).toBe("1");
     expect(cache.get("c")).toBe("3");
+  });
+
+  it("expires entries using the per-entry TTL", () => {
+    vi.useFakeTimers();
+    const cache = new LRUCache<string>(2, 1_000);
+    cache.set("a", "1");
+
+    expect(cache.get("a")).toBe("1");
+    vi.advanceTimersByTime(1_001);
+    expect(cache.get("a")).toBeUndefined();
+    expect(cache.stats().expirations).toBe(1);
+  });
+
+  it("tracks hit and miss statistics", () => {
+    const cache = new LRUCache<string>(2);
+    cache.set("a", "1");
+    cache.get("a");
+    cache.get("missing");
+
+    expect(cache.stats()).toMatchObject({ hits: 1, misses: 1, size: 1, maxSize: 2 });
   });
 });

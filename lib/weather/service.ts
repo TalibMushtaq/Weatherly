@@ -35,7 +35,7 @@ export async function getWeather(
 > {
   const { weather, cacheStatus } = await getWeatherWithStatus(locationKey);
   // Read AFTER the cache call so a cold-start refresh that just set next_fetch_at becomes visible
-  const loc = getLocationByKey(locationKey);
+  const loc = await getLocationByKey(locationKey);
   return {
     ...weather,
     cacheStatus,
@@ -43,15 +43,17 @@ export async function getWeather(
   };
 }
 
-export function activateLocation(locationKey: string): { id: number; locationKey: string } | null {
+export function activateLocation(
+  locationKey: string
+): Promise<{ id: number; locationKey: string } | null> {
   return activateLocationRow(locationKey);
 }
 
-export function getSourceData(locationKey: string): ProviderSourceData | null {
-  const loc = getLocationByKey(locationKey);
+export async function getSourceData(locationKey: string): Promise<ProviderSourceData | null> {
+  const loc = await getLocationByKey(locationKey);
   if (!loc) return null;
 
-  const cache = getLatestWeatherCache(loc.id);
+  const cache = await getLatestWeatherCache(loc.id);
   if (!cache) return null;
 
   const parsed = safeParseWeather(cache.normalizedData);
@@ -60,7 +62,7 @@ export function getSourceData(locationKey: string): ProviderSourceData | null {
   const since = new Date(
     new Date(cache.fetchedAt).getTime() - SNAPSHOT_WINDOW_MINUTES * 60 * 1000
   ).toISOString();
-  const rows = getProviderSnapshotsSince(loc.id, since);
+  const rows = await getProviderSnapshotsSince(loc.id, since);
 
   // Rows arrive newest-first; the first occurrence per provider is its newest snapshot
   const seen = new Set<string>();

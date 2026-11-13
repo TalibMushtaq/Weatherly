@@ -49,8 +49,8 @@ describe("cache service", () => {
   });
 
   it("memory miss, SQLite fresh -> returns data, refresh never called, memory populated", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: JSON.stringify(mockWeather),
       fetchedAt: freshTime,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -64,9 +64,9 @@ describe("cache service", () => {
   });
 
   it("SQLite stale -> returns stale data, refresh called once in background", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
     const staleWeather = { ...mockWeather, fetchedAt: staleTime };
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: JSON.stringify(staleWeather),
       fetchedAt: staleTime,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -81,11 +81,11 @@ describe("cache service", () => {
   });
 
   it("20 concurrent calls, empty cache -> refresh called exactly once (single-flight)", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
     
     // First call returns miss, subsequent calls return the refreshed data
     let callCount = 0;
-    vi.mocked(queries.getLatestWeatherCache).mockImplementation(() => {
+    vi.mocked(queries.getLatestWeatherCache).mockImplementation(async () => {
       callCount++;
       if (callCount <= 20) {
         return undefined; // simulate miss on initial checks
@@ -118,10 +118,10 @@ describe("cache service", () => {
   });
 
   it("SQLite row has old schema_version -> treated as miss, refresh called", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
     
     let callCount = 0;
-    vi.mocked(queries.getLatestWeatherCache).mockImplementation(() => {
+    vi.mocked(queries.getLatestWeatherCache).mockImplementation(async () => {
       callCount++;
       if (callCount === 1) {
         return {
@@ -145,8 +145,8 @@ describe("cache service", () => {
   });
 
   it("SQLite row has old schema_version and refresh fails -> serves stale payload", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: JSON.stringify(mockWeather),
       fetchedAt: freshTime,
       expiresAt: freshTime,
@@ -161,8 +161,8 @@ describe("cache service", () => {
   });
 
   it("corrupt JSON plus refresh failure -> does not crash the route", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: "{not-json",
       fetchedAt: freshTime,
       expiresAt: freshTime,
@@ -174,9 +174,9 @@ describe("cache service", () => {
   });
 
   it("uses expiresAt rather than fetchedAt for freshness", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
     const future = new Date(Date.now() + 3_600_000).toISOString();
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: JSON.stringify({ ...mockWeather, fetchedAt: staleTime }),
       fetchedAt: staleTime,
       expiresAt: future,
@@ -190,14 +190,14 @@ describe("cache service", () => {
   });
 
   it("Location not found -> throws", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(undefined);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(undefined);
 
     await expect(getWeather("invalid")).rejects.toThrow("Location not found");
   });
 
   it("getWeatherWithStatus: SQLite fresh -> cacheStatus 'fresh'", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: JSON.stringify(mockWeather),
       fetchedAt: freshTime,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -211,9 +211,9 @@ describe("cache service", () => {
   });
 
   it("getWeatherWithStatus: SQLite stale -> cacheStatus 'stale'", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
     const staleWeather = { ...mockWeather, fetchedAt: staleTime };
-    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+    vi.mocked(queries.getLatestWeatherCache).mockResolvedValue({
       normalizedData: JSON.stringify(staleWeather),
       fetchedAt: staleTime,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -228,10 +228,10 @@ describe("cache service", () => {
   });
 
   it("getWeatherWithStatus: missing row, refresh succeeds -> cacheStatus 'fresh'", async () => {
-    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLocationByKey).mockResolvedValue(mockLocation as any);
 
     let callCount = 0;
-    vi.mocked(queries.getLatestWeatherCache).mockImplementation(() => {
+    vi.mocked(queries.getLatestWeatherCache).mockImplementation(async () => {
       callCount++;
       if (callCount === 1) {
         return undefined;

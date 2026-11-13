@@ -20,7 +20,11 @@ const envBool = (fallback: boolean) =>
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  DATABASE_URL: z.string().min(1).default("./data/musim.db"),
+  DATABASE_URL: z
+    .string()
+    .min(1)
+    .default("postgresql://postgres:postgres@localhost:5432/musim"),
+  PG_POOL_MAX: envInt("PG_POOL_MAX", 5, 1, 50),
 
   OPEN_METEO_ENABLED: envBool(true),
   OPENWEATHER_ENABLED: envBool(false),
@@ -49,6 +53,7 @@ const EnvSchema = z.object({
 const ConfigSchema = EnvSchema.transform((env) => ({
   nodeEnv: env.NODE_ENV,
   databaseUrl: env.DATABASE_URL,
+  pgPoolMax: env.PG_POOL_MAX,
   openMeteoEnabled: env.OPEN_METEO_ENABLED,
   openweatherEnabled: env.OPENWEATHER_ENABLED,
   weatherApiEnabled: env.WEATHERAPI_ENABLED,

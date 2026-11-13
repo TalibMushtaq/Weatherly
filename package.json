@@ -12,22 +12,23 @@
     "typecheck": "tsc --noEmit",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
+    "db:migrate": "node --env-file=.env scripts/migrate.mjs",
     "weather:refresh": "tsx --env-file=.env workers/weather-refresh.ts",
     "weather:cleanup": "tsx --env-file=.env workers/cleanup.ts"
   },
   "dependencies": {
-    "better-sqlite3": "^13.0.3",
     "drizzle-orm": "1.0.0-rc.4",
     "next": "16.3.2",
+    "pg": "^8.23.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
     "@tailwindcss/postcss": "^4",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "1.0.0-rc.4",

@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     return apiError("INVALID_REQUEST", parsed.error.issues[0].message, 400);
   }
 
-  const rows = listLocations(parsed.data.page);
+  const rows = await listLocations(parsed.data.page);
   return jsonResponse(
     rows.map((row) => ({
       id: row.id,
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
       return apiError("INVALID_REQUEST", parsed.error.issues[0].message, 400);
     }
 
-    const result = resolveAndCreateLocation(parsed.data);
+    const result = await resolveAndCreateLocation(parsed.data);
     return jsonResponse(result, CACHE_CONTROL.noStore, result.created ? 201 : 200);
   } catch (err) {
     logger.error("api.locations.create_failed", {}, err);

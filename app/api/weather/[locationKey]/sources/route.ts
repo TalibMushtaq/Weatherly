@@ -27,11 +27,11 @@ export async function GET(
 
   // Distinguish "city we have never seen" from "known city with no cached
   // weather yet"; they need different client handling.
-  if (!locationExists(key)) {
+  if (!(await locationExists(key))) {
     return apiError("LOCATION_NOT_FOUND", "Unknown location", 404);
   }
 
-  const data = getSourceData(key);
+  const data = await getSourceData(key);
 
   if (!data) {
     return apiError("NO_DATA", "No cached weather for this location", 404);

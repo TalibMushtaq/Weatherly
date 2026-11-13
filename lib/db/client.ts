@@ -1,35 +1,38 @@
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { getConfig } from "@/lib/config/env";
 
-function openDatabase() {
-  const dbPath = getConfig().databaseUrl;
-  // A fresh checkout has no data/ directory because it is gitignored; SQLite
-  // cannot create the file inside a missing directory and would throw CANTOPEN.
-  if (dbPath !== ":memory:") {
-    mkdirSync(dirname(dbPath), { recursive: true });
-  }
+function createPool() {
+  const config = getConfig();
+  const pool = new Pool({
+    connectionString: config.databaseUrl,
+    max: config.pgPoolMax,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
+    application_name: "musim",
+  });
 
-  const client = new Database(dbPath);
-  // WAL lets the web process read while the worker writes. NORMAL trades a
-  // negligible crash window for far fewer fsyncs than the default FULL mode.
-  client.pragma("journal_mode = WAL");
-  client.pragma("synchronous = NORMAL");
-  client.pragma("busy_timeout = 5000");
-  client.pragma("foreign_keys = ON");
+  // A pool-level error must be logged, otherwise an unexpected backend disconnect
+  // becomes an unhandled rejection and can take down the process.
+  pool.on("error", (err) => {
+    console.error("[db] idle client error:", err.message);
+  });
 
-  return drizzle({ client });
+  return pool;
 }
 
-type AppDatabase = ReturnType<typeof openDatabase>;
+type AppPool = ReturnType<typeof createPool>;
+type AppDatabase = ReturnType<typeof drizzle>;
 
-// Next.js dev reloads modules on every edit. Reusing the connection keeps
-// SQLite handles/WAL locks from piling up during a long dev session. Production
-// and tests get a fresh module instance anyway.
-const globalForDb = globalThis as unknown as { musimDb?: AppDatabase };
-export const db = globalForDb.musimDb ?? openDatabase();
+// Next.js dev reloads modules on every edit. Reusing the pool keeps Neon from
+// accumulating connections during a long dev session. Production and tests get
+// a fresh module instance.
+const globalForDb = globalThis as unknown as { musimPool?: AppPool; musimDb?: AppDatabase };
+export const pool = globalForDb.musimPool ?? createPool();
+export const db = globalForDb.musimDb ?? drizzle({ client: pool });
+
 if (getConfig().nodeEnv === "development") {
+  globalForDb.musimPool = pool;
   globalForDb.musimDb = db;
 }

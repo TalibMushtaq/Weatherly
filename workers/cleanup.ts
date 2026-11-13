@@ -22,30 +22,30 @@ export async function runCleanupWorker(): Promise<void> {
     now - config.refreshLockStaleMinutes * 60 * 1000
   ).toISOString();
 
-  const deactivated = deactivateStaleLocations(activeThreshold);
+  const deactivated = await deactivateStaleLocations(activeThreshold);
   logger.info("cleanup.locations", {
     deactivated,
     windowHours: config.locationActiveWindowHours,
   });
 
-  const snapshotsDeleted = deleteOldSnapshots(snapshotThreshold);
+  const snapshotsDeleted = await deleteOldSnapshots(snapshotThreshold);
   logger.info("cleanup.snapshots", {
     deleted: snapshotsDeleted,
     retentionDays: config.snapshotRetentionDays,
   });
 
-  const runsDeleted = deleteOldRefreshRuns(snapshotThreshold);
+  const runsDeleted = await deleteOldRefreshRuns(snapshotThreshold);
   logger.info("cleanup.runs", { deleted: runsDeleted });
 
   // A killed worker or web process can leave an open run row behind. Closing
   // stale rows here keeps the per-location lock and the worker guard usable.
-  const staleRunsClosed = closeStaleRefreshRuns(staleRunThreshold);
+  const staleRunsClosed = await closeStaleRefreshRuns(staleRunThreshold);
   logger.info("cleanup.stale_runs", {
     closed: staleRunsClosed,
     windowMinutes: config.refreshLockStaleMinutes,
   });
 
-  optimizeDatabase();
+  await optimizeDatabase();
   logger.info("cleanup.optimize", {});
 }
 

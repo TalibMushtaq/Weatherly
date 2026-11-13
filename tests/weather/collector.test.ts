@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { testDb as db, ensureTestDb, resetTestDb } from "@/tests/helpers/test-db";
+import * as schema from "@/lib/db/schema";
+import * as collector from "@/lib/weather/collector";
+import * as openMeteoModule from "@/lib/providers/open-meteo";
+
+vi.mock("@/lib/db/client", async () => {
+  const helper = await import("@/tests/helpers/test-db");
+  return { db: helper.testDb, pool: helper.testPool };
+});
 
 vi.mock("@/lib/providers/open-meteo", () => ({
   openMeteoProvider: { name: "open-meteo", getWeather: vi.fn() },
@@ -11,15 +19,6 @@ vi.mock("@/lib/providers/weatherapi", () => ({
   weatherApiProvider: { name: "weatherapi", getWeather: vi.fn() },
 }));
 
-type Db = typeof import("@/lib/db/client")["db"];
-type Schema = typeof import("@/lib/db/schema");
-type Collector = typeof import("@/lib/weather/collector");
-type ProviderModule = typeof import("@/lib/providers/open-meteo");
-
-let db: Db;
-let schema: Schema;
-let collector: Collector;
-let openMeteo: ProviderModule;
 let locationId: number;
 
 const PROVIDER_WEATHER = {
@@ -53,30 +52,19 @@ const PROVIDER_WEATHER = {
 };
 
 beforeAll(async () => {
-  vi.stubEnv("DATABASE_URL", ":memory:");
   vi.stubEnv("OPEN_METEO_ENABLED", "true");
   vi.stubEnv("OPENWEATHER_ENABLED", "false");
   vi.stubEnv("WEATHERAPI_ENABLED", "false");
-  vi.resetModules();
-
-  const client = await import("@/lib/db/client");
-  schema = await import("@/lib/db/schema");
-  migrate(client.db, { migrationsFolder: "drizzle" });
-  db = client.db;
-
-  openMeteo = await import("@/lib/providers/open-meteo");
-  collector = await import("@/lib/weather/collector");
+  await ensureTestDb();
 });
 
-beforeEach(() => {
-  db.delete(schema.refreshRuns).run();
-  db.delete(schema.providerSnapshots).run();
-  db.delete(schema.weatherCache).run();
-  db.delete(schema.locations).run();
-  vi.mocked(openMeteo.openMeteoProvider.getWeather).mockReset();
+beforeEach(async () => {
+  await resetTestDb();
+  vi.mocked(openMeteoModule.openMeteoProvider.getWeather).mockReset();
 
   const now = new Date().toISOString();
-  locationId = db.insert(schema.locations)
+  const [row] = await db
+    .insert(schema.locations)
     .values({
       locationKey: "tokyo-jp",
       name: "Tokyo",
@@ -90,19 +78,19 @@ beforeEach(() => {
       createdAt: now,
       updatedAt: now,
     })
-    .returning()
-    .get().id;
+    .returning();
+  locationId = row.id;
 });
 
 describe("refresh", () => {
   it("writes one cache row, schedules the next fetch, and closes the run", async () => {
-    vi.mocked(openMeteo.openMeteoProvider.getWeather).mockResolvedValue(PROVIDER_WEATHER);
+    vi.mocked(openMeteoModule.openMeteoProvider.getWeather).mockResolvedValue(PROVIDER_WEATHER);
 
     await collector.refresh("tokyo-jp");
 
-    const cacheRows = db.select().from(schema.weatherCache).all();
-    const location = db.select().from(schema.locations).get()!;
-    const runs = db.select().from(schema.refreshRuns).all();
+    const cacheRows = await db.select().from(schema.weatherCache);
+    const [location] = await db.select().from(schema.locations);
+    const runs = await db.select().from(schema.refreshRuns);
 
     expect(cacheRows).toHaveLength(1);
     expect(cacheRows[0].schemaVersion).toBe(2);
@@ -113,34 +101,32 @@ describe("refresh", () => {
   });
 
   it("replaces the cache row instead of appending history", async () => {
-    vi.mocked(openMeteo.openMeteoProvider.getWeather).mockResolvedValue(PROVIDER_WEATHER);
+    vi.mocked(openMeteoModule.openMeteoProvider.getWeather).mockResolvedValue(PROVIDER_WEATHER);
 
     await collector.refresh("tokyo-jp");
     await collector.refresh("tokyo-jp");
 
-    expect(db.select().from(schema.weatherCache).all()).toHaveLength(1);
+    expect(await db.select().from(schema.weatherCache)).toHaveLength(1);
   });
 
   it("skips when another process holds the location lock", async () => {
     const now = new Date().toISOString();
-    db.insert(schema.refreshRuns)
-      .values({ locationId, startedAt: now })
-      .run();
+    await db.insert(schema.refreshRuns).values({ locationId, startedAt: now });
 
     await collector.refresh("tokyo-jp");
 
-    expect(openMeteo.openMeteoProvider.getWeather).not.toHaveBeenCalled();
-    expect(db.select().from(schema.weatherCache).all()).toHaveLength(0);
+    expect(openMeteoModule.openMeteoProvider.getWeather).not.toHaveBeenCalled();
+    expect(await db.select().from(schema.weatherCache)).toHaveLength(0);
   });
 
   it("marks the run failed when every provider fails", async () => {
-    vi.mocked(openMeteo.openMeteoProvider.getWeather).mockRejectedValue(new Error("boom"));
+    vi.mocked(openMeteoModule.openMeteoProvider.getWeather).mockRejectedValue(new Error("boom"));
 
     await collector.refresh("tokyo-jp");
 
-    const runs = db.select().from(schema.refreshRuns).all();
+    const runs = await db.select().from(schema.refreshRuns);
     expect(runs[0].status).toBe("failed");
     expect(runs[0].error).toBe("All providers failed");
-    expect(db.select().from(schema.weatherCache).all()).toHaveLength(0);
+    expect(await db.select().from(schema.weatherCache)).toHaveLength(0);
   });
 });

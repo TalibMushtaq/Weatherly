@@ -9,7 +9,7 @@ import { refresh } from "@/lib/weather/collector";
 import { logger } from "@/lib/log/logger";
 
 export async function runRefreshWorker(): Promise<void> {
-  const inProgress = findInProgressRefreshRun();
+  const inProgress = await findInProgressRefreshRun();
   if (inProgress) {
     logger.info("worker.refresh.skip", {
       reason: "already_running",
@@ -18,13 +18,13 @@ export async function runRefreshWorker(): Promise<void> {
     return;
   }
 
-  const guard = startRefreshRun({ locationId: null, startedAt: new Date().toISOString() });
+  const guard = await startRefreshRun({ locationId: null, startedAt: new Date().toISOString() });
 
   // Status starts "failed" and only flips once the batch finishes cleanly, so any
   // throw leaves the guard marked failed instead of silently "completed".
   let status = "failed";
   try {
-    const due = getDueLocations();
+    const due = await getDueLocations();
     if (due.length === 0) {
       logger.info("worker.refresh.noop", { reason: "no_locations_due" });
       status = "completed";
@@ -55,7 +55,7 @@ export async function runRefreshWorker(): Promise<void> {
     status = "completed";
   } finally {
     // Always close the guard row; a stale open guard makes every later run early-exit.
-    completeRefreshRun(guard.id, {
+    await completeRefreshRun(guard.id, {
       completedAt: new Date().toISOString(),
       providersAttempted: 0,
       providersSucceeded: 0,

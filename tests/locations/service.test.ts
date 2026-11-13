@@ -1,13 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { testDb as db, ensureTestDb, resetTestDb } from "@/tests/helpers/test-db";
+import * as schema from "@/lib/db/schema";
+import * as service from "@/lib/locations/service";
 
-type Db = typeof import("@/lib/db/client")["db"];
-type Schema = typeof import("@/lib/db/schema");
-type LocationsService = typeof import("@/lib/locations/service");
-
-let db: Db;
-let schema: Schema;
-let service: LocationsService;
+vi.mock("@/lib/db/client", async () => {
+  const helper = await import("@/tests/helpers/test-db");
+  return { db: helper.testDb, pool: helper.testPool };
+});
 
 const TOKYO = {
   id: 1850147,
@@ -21,26 +20,17 @@ const TOKYO = {
 };
 
 beforeAll(async () => {
-  vi.stubEnv("DATABASE_URL", ":memory:");
-  vi.resetModules();
-  const client = await import("@/lib/db/client");
-  schema = await import("@/lib/db/schema");
-  migrate(client.db, { migrationsFolder: "drizzle" });
-  db = client.db;
-  service = await import("@/lib/locations/service");
+  await ensureTestDb();
 });
 
-beforeEach(() => {
-  db.delete(schema.refreshRuns).run();
-  db.delete(schema.providerSnapshots).run();
-  db.delete(schema.weatherCache).run();
-  db.delete(schema.locations).run();
+beforeEach(async () => {
+  await resetTestDb();
 });
 
 describe("resolveAndCreateLocation", () => {
-  it("creates a location that is immediately due for the worker", () => {
-    const result = service.resolveAndCreateLocation(TOKYO);
-    const row = db.select().from(schema.locations).get()!;
+  it("creates a location that is immediately due for the worker", async () => {
+    const result = await service.resolveAndCreateLocation(TOKYO);
+    const [row] = await db.select().from(schema.locations);
 
     expect(result.created).toBe(true);
     expect(result.locationKey).toBe("tokyo-jp");
@@ -49,19 +39,19 @@ describe("resolveAndCreateLocation", () => {
     expect(row.isActive).toBe(true);
   });
 
-  it("updates an existing row and counts the re-add as a request", () => {
-    service.resolveAndCreateLocation(TOKYO);
-    const result = service.resolveAndCreateLocation({ ...TOKYO, adminArea: "Kanto" });
+  it("updates an existing row and counts the re-add as a request", async () => {
+    await service.resolveAndCreateLocation(TOKYO);
+    const result = await service.resolveAndCreateLocation({ ...TOKYO, adminArea: "Kanto" });
 
-    const rows = db.select().from(schema.locations).all();
+    const rows = await db.select().from(schema.locations);
     expect(result.created).toBe(false);
     expect(rows).toHaveLength(1);
     expect(rows[0].requestCount).toBe(2);
     expect(rows[0].adminArea).toBe("Kanto");
   });
 
-  it("keys non-Latin names with the geocoding id", () => {
-    const result = service.resolveAndCreateLocation({
+  it("keys non-Latin names with the geocoding id", async () => {
+    const result = await service.resolveAndCreateLocation({
       ...TOKYO,
       id: 42,
       name: "東京",
@@ -70,9 +60,9 @@ describe("resolveAndCreateLocation", () => {
     expect(result.locationKey).toBe("loc-42-jp");
   });
 
-  it("disambiguates same-name cities in the same country by distance", () => {
-    const first = service.resolveAndCreateLocation(TOKYO);
-    const second = service.resolveAndCreateLocation({
+  it("disambiguates same-name cities in the same country by distance", async () => {
+    const first = await service.resolveAndCreateLocation(TOKYO);
+    const second = await service.resolveAndCreateLocation({
       ...TOKYO,
       id: 999,
       name: "Springfield",
@@ -82,7 +72,7 @@ describe("resolveAndCreateLocation", () => {
       longitude: -89.6,
       timezone: "America/Chicago",
     });
-    const third = service.resolveAndCreateLocation({
+    const third = await service.resolveAndCreateLocation({
       ...TOKYO,
       id: 1000,
       name: "Springfield",
@@ -96,31 +86,29 @@ describe("resolveAndCreateLocation", () => {
     expect(first.locationKey).toBe("tokyo-jp");
     expect(second.locationKey).toBe("springfield-us");
     expect(third.locationKey).toBe("springfield-us-1000");
-    expect(db.select().from(schema.locations).all()).toHaveLength(3);
+    expect(await db.select().from(schema.locations)).toHaveLength(3);
   });
 });
 
 describe("activateLocation", () => {
-  it("initializes nextFetchAt on legacy rows that predate the change", () => {
+  it("initializes nextFetchAt on legacy rows that predate the change", async () => {
     const now = new Date().toISOString();
-    db.insert(schema.locations)
-      .values({
-        locationKey: "legacy-tl",
-        name: "Legacy",
-        country: "Testland",
-        countryCode: "TL",
-        latitude: 1,
-        longitude: 1,
-        timezone: "UTC",
-        isActive: false,
-        nextFetchAt: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
+    await db.insert(schema.locations).values({
+      locationKey: "legacy-tl",
+      name: "Legacy",
+      country: "Testland",
+      countryCode: "TL",
+      latitude: 1,
+      longitude: 1,
+      timezone: "UTC",
+      isActive: false,
+      nextFetchAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
 
-    expect(service.activateLocation("legacy-tl")).not.toBeNull();
-    const row = db.select().from(schema.locations).get()!;
+    expect(await service.activateLocation("legacy-tl")).not.toBeNull();
+    const [row] = await db.select().from(schema.locations);
     expect(row.isActive).toBe(true);
     expect(row.nextFetchAt).not.toBeNull();
   });

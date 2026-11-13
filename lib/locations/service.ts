@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { locations } from "@/lib/db/schema";
 import type { LocationCandidate, LocationRegistration } from "@/lib/locations/types";
@@ -19,32 +19,36 @@ function coordinatesDiffer(
   );
 }
 
-export function resolveAndCreateLocation(candidate: LocationCandidate): LocationRegistration {
+export async function resolveAndCreateLocation(
+  candidate: LocationCandidate
+): Promise<LocationRegistration> {
   const now = new Date().toISOString();
 
   // Read-then-write in one transaction prevents two concurrent POSTs for the
   // same city from racing the unique location_key index into a 500.
-  return db.transaction((tx) => {
+  return db.transaction(async (tx) => {
     const baseKey = toLocationKey(candidate.name, candidate.countryCode, candidate.id);
     let locationKey = baseKey;
 
-    let existing = tx
+    const [firstMatch] = await tx
       .select()
       .from(locations)
       .where(eq(locations.locationKey, locationKey))
-      .get();
+      .limit(1);
+    let existing = firstMatch;
 
     if (existing && candidate.id !== undefined && coordinatesDiffer(existing, candidate)) {
       locationKey = `${baseKey}-${candidate.id}`;
-      existing = tx
+      const [collisionMatch] = await tx
         .select()
         .from(locations)
         .where(eq(locations.locationKey, locationKey))
-        .get();
+        .limit(1);
+      existing = collisionMatch;
     }
 
     if (existing) {
-      const updated = tx
+      const [updated] = await tx
         .update(locations)
         .set({
           name: candidate.name,
@@ -65,12 +69,13 @@ export function resolveAndCreateLocation(candidate: LocationCandidate): Location
           updatedAt: now,
         })
         .where(eq(locations.id, existing.id))
-        .returning()
-        .get();
+        .returning();
       return { id: updated.id, locationKey: updated.locationKey, created: false };
     }
 
-    const inserted = tx
+    // Upsert instead of a bare insert so two requests that both missed the read
+    // cannot fail each other on the unique location_key index.
+    const [inserted] = await tx
       .insert(locations)
       .values({
         locationKey,
@@ -90,38 +95,47 @@ export function resolveAndCreateLocation(candidate: LocationCandidate): Location
         createdAt: now,
         updatedAt: now,
       })
-      .returning()
-      .get();
+      .onConflictDoUpdate({
+        target: locations.locationKey,
+        set: {
+          name: candidate.name,
+          country: candidate.country,
+          countryCode: candidate.countryCode,
+          adminArea: candidate.adminArea,
+          latitude: candidate.latitude,
+          longitude: candidate.longitude,
+          timezone: candidate.timezone,
+          isActive: true,
+          lastRequestedAt: now,
+          requestCount: sql`${locations.requestCount} + 1`,
+          nextFetchAt: sql`coalesce(${locations.nextFetchAt}, ${now})`,
+          updatedAt: now,
+        },
+      })
+      .returning();
 
     return { id: inserted.id, locationKey: inserted.locationKey, created: true };
   });
 }
 
-export function activateLocation(locationKey: string): { id: number; locationKey: string } | null {
+export async function activateLocation(
+  locationKey: string
+): Promise<{ id: number; locationKey: string } | null> {
   const now = new Date().toISOString();
-  const existing = db
-    .select()
-    .from(locations)
-    .where(eq(locations.locationKey, locationKey))
-    .get();
 
-  if (!existing) {
-    return null;
-  }
-
-  const updated = db
+  // A single atomic update avoids a read-then-write race on requestCount while
+  // keeping the legacy NULL nextFetchAt repair in SQL.
+  const [updated] = await db
     .update(locations)
     .set({
       isActive: true,
       lastRequestedAt: now,
-      requestCount: existing.requestCount + 1,
-      // Legacy rows may predate the nextFetchAt initialization.
-      nextFetchAt: existing.nextFetchAt ?? now,
+      requestCount: sql`${locations.requestCount} + 1`,
+      nextFetchAt: sql`coalesce(${locations.nextFetchAt}, ${now})`,
       updatedAt: now,
     })
-    .where(eq(locations.id, existing.id))
-    .returning()
-    .get();
+    .where(eq(locations.locationKey, locationKey))
+    .returning();
 
-  return { id: updated.id, locationKey: updated.locationKey };
+  return updated ? { id: updated.id, locationKey: updated.locationKey } : null;
 }

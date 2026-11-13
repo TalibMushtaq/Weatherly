@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { testDb as db, ensureTestDb, resetTestDb } from "@/tests/helpers/test-db";
+import * as schema from "@/lib/db/schema";
+import * as worker from "@/workers/weather-refresh";
+import * as openMeteoModule from "@/lib/providers/open-meteo";
+
+vi.mock("@/lib/db/client", async () => {
+  const helper = await import("@/tests/helpers/test-db");
+  return { db: helper.testDb, pool: helper.testPool };
+});
 
 vi.mock("@/lib/providers/open-meteo", () => ({
   openMeteoProvider: { name: "open-meteo", getWeather: vi.fn() },
@@ -10,16 +18,6 @@ vi.mock("@/lib/providers/openweather", () => ({
 vi.mock("@/lib/providers/weatherapi", () => ({
   weatherApiProvider: { name: "weatherapi", getWeather: vi.fn() },
 }));
-
-type Db = typeof import("@/lib/db/client")["db"];
-type Schema = typeof import("@/lib/db/schema");
-type Worker = typeof import("@/workers/weather-refresh");
-type ProviderModule = typeof import("@/lib/providers/open-meteo");
-
-let db: Db;
-let schema: Schema;
-let worker: Worker;
-let openMeteo: ProviderModule;
 
 const PROVIDER_WEATHER = {
   provider: "open-meteo",
@@ -52,54 +50,37 @@ const PROVIDER_WEATHER = {
 };
 
 beforeAll(async () => {
-  vi.stubEnv("DATABASE_URL", ":memory:");
-  vi.stubEnv("OPEN_METEO_ENABLED", "true");
-  vi.stubEnv("OPENWEATHER_ENABLED", "false");
-  vi.stubEnv("WEATHERAPI_ENABLED", "false");
-  vi.resetModules();
-
-  const client = await import("@/lib/db/client");
-  schema = await import("@/lib/db/schema");
-  migrate(client.db, { migrationsFolder: "drizzle" });
-  db = client.db;
-
-  openMeteo = await import("@/lib/providers/open-meteo");
-  worker = await import("@/workers/weather-refresh");
+  await ensureTestDb();
 });
 
-beforeEach(() => {
-  db.delete(schema.refreshRuns).run();
-  db.delete(schema.providerSnapshots).run();
-  db.delete(schema.weatherCache).run();
-  db.delete(schema.locations).run();
-  vi.mocked(openMeteo.openMeteoProvider.getWeather).mockReset();
+beforeEach(async () => {
+  await resetTestDb();
+  vi.mocked(openMeteoModule.openMeteoProvider.getWeather).mockReset();
 
   const now = new Date().toISOString();
-  db.insert(schema.locations)
-    .values({
-      locationKey: "tokyo-jp",
-      name: "Tokyo",
-      country: "Japan",
-      countryCode: "JP",
-      latitude: 35.68,
-      longitude: 139.69,
-      timezone: "Asia/Tokyo",
-      isActive: true,
-      nextFetchAt: now,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
+  await db.insert(schema.locations).values({
+    locationKey: "tokyo-jp",
+    name: "Tokyo",
+    country: "Japan",
+    countryCode: "JP",
+    latitude: 35.68,
+    longitude: 139.69,
+    timezone: "Asia/Tokyo",
+    isActive: true,
+    nextFetchAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
 });
 
 describe("runRefreshWorker", () => {
   it("refreshes due locations and closes the global guard", async () => {
-    vi.mocked(openMeteo.openMeteoProvider.getWeather).mockResolvedValue(PROVIDER_WEATHER);
+    vi.mocked(openMeteoModule.openMeteoProvider.getWeather).mockResolvedValue(PROVIDER_WEATHER);
 
     await worker.runRefreshWorker();
 
-    const cache = db.select().from(schema.weatherCache).all();
-    const runs = db.select().from(schema.refreshRuns).all();
+    const cache = await db.select().from(schema.weatherCache);
+    const runs = await db.select().from(schema.refreshRuns);
     const guard = runs.find((run) => run.locationId === null);
 
     expect(cache).toHaveLength(1);
@@ -108,13 +89,13 @@ describe("runRefreshWorker", () => {
   });
 
   it("exits when another worker guard is already open", async () => {
-    db.insert(schema.refreshRuns)
-      .values({ locationId: null, startedAt: new Date().toISOString() })
-      .run();
+    await db
+      .insert(schema.refreshRuns)
+      .values({ locationId: null, startedAt: new Date().toISOString() });
 
     await worker.runRefreshWorker();
 
-    expect(openMeteo.openMeteoProvider.getWeather).not.toHaveBeenCalled();
-    expect(db.select().from(schema.weatherCache).all()).toHaveLength(0);
+    expect(openMeteoModule.openMeteoProvider.getWeather).not.toHaveBeenCalled();
+    expect(await db.select().from(schema.weatherCache)).toHaveLength(0);
   });
 });

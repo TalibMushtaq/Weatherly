@@ -46,7 +46,7 @@ describe("/api/locations", () => {
   });
 
   it("returns 201 for a new location", async () => {
-    vi.mocked(locations.resolveAndCreateLocation).mockReturnValue({
+    vi.mocked(locations.resolveAndCreateLocation).mockResolvedValue({
       id: 1,
       locationKey: "tokyo-jp",
       created: true,
@@ -59,7 +59,7 @@ describe("/api/locations", () => {
   });
 
   it("returns 200 when the location already exists", async () => {
-    vi.mocked(locations.resolveAndCreateLocation).mockReturnValue({
+    vi.mocked(locations.resolveAndCreateLocation).mockResolvedValue({
       id: 1,
       locationKey: "tokyo-jp",
       created: false,
@@ -85,7 +85,7 @@ describe("/api/locations", () => {
   });
 
   it("lists locations with private caching", async () => {
-    vi.mocked(queries.listLocations).mockReturnValue([
+    vi.mocked(queries.listLocations).mockResolvedValue([
       {
         id: 1,
         locationKey: "tokyo-jp",

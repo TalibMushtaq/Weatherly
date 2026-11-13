@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { testDb as db, ensureTestDb, resetTestDb } from "@/tests/helpers/test-db";
+import * as schema from "@/lib/db/schema";
+import * as queries from "@/lib/db/queries";
 
-type Db = typeof import("@/lib/db/client")["db"];
-type Queries = typeof import("@/lib/db/queries");
-type Schema = typeof import("@/lib/db/schema");
+vi.mock("@/lib/db/client", async () => {
+  const helper = await import("@/tests/helpers/test-db");
+  return { db: helper.testDb, pool: helper.testPool };
+});
 
-let db: Db;
-let queries: Queries;
-let schema: Schema;
 let locationId: number;
 
 function makeLocation(key: string, overrides: Record<string, unknown> = {}) {
@@ -28,79 +28,65 @@ function makeLocation(key: string, overrides: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
-  vi.stubEnv("DATABASE_URL", ":memory:");
-  // Re-import after stubbing so lib/db/client opens :memory: instead of data/musim.db
-  vi.resetModules();
-  const client = await import("@/lib/db/client");
-  schema = await import("@/lib/db/schema");
-  migrate(client.db, { migrationsFolder: "drizzle" });
-  db = client.db;
-  queries = await import("@/lib/db/queries");
+  await ensureTestDb();
 });
 
-beforeEach(() => {
-  db.delete(schema.refreshRuns).run();
-  db.delete(schema.providerSnapshots).run();
-  db.delete(schema.weatherCache).run();
-  db.delete(schema.locations).run();
-
-  const row = db
+beforeEach(async () => {
+  await resetTestDb();
+  const [row] = await db
     .insert(schema.locations)
     .values(makeLocation("base-tl"))
-    .returning()
-    .get();
+    .returning();
   locationId = row.id;
 });
 
 describe("getDueLocations", () => {
-  it("returns never-fetched and overdue active locations, but not future or inactive ones", () => {
+  it("returns never-fetched and overdue active locations, but not future or inactive ones", async () => {
     const now = Date.now();
-    db.delete(schema.locations).run();
+    await db.delete(schema.locations);
 
-    db.insert(schema.locations).values(makeLocation("never-tl", { nextFetchAt: null })).run();
-    db.insert(schema.locations).values(
+    await db.insert(schema.locations).values(makeLocation("never-tl", { nextFetchAt: null }));
+    await db.insert(schema.locations).values(
       makeLocation("overdue-tl", { nextFetchAt: new Date(now - 60_000).toISOString() })
-    ).run();
-    db.insert(schema.locations).values(
+    );
+    await db.insert(schema.locations).values(
       makeLocation("future-tl", { nextFetchAt: new Date(now + 60_000).toISOString() })
-    ).run();
-    db.insert(schema.locations).values(
+    );
+    await db.insert(schema.locations).values(
       makeLocation("inactive-tl", { isActive: false, nextFetchAt: null })
-    ).run();
+    );
 
-    const due = queries.getDueLocations().map((row) => row.locationKey).sort();
+    const due = (await queries.getDueLocations()).map((row) => row.locationKey).sort();
 
     expect(due).toEqual(["never-tl", "overdue-tl"]);
   });
 });
 
 describe("refresh run locking", () => {
-  it("allows only one open run per location and releases it on completion", () => {
-    const first = queries.acquireRefreshRun(locationId);
+  it("allows only one open run per location and releases it on completion", async () => {
+    const first = await queries.acquireRefreshRun(locationId);
     expect(first).not.toBeNull();
 
-    expect(queries.acquireRefreshRun(locationId)).toBeNull();
+    expect(await queries.acquireRefreshRun(locationId)).toBeNull();
 
-    queries.completeRefreshRun(first!.id, {
+    await queries.completeRefreshRun(first!.id, {
       completedAt: new Date().toISOString(),
       providersAttempted: 1,
       providersSucceeded: 1,
       status: "completed",
     });
 
-    expect(queries.acquireRefreshRun(locationId)).not.toBeNull();
+    expect(await queries.acquireRefreshRun(locationId)).not.toBeNull();
   });
 
-  it("reaps a stale open run so a crashed process cannot block forever", () => {
+  it("reaps a stale open run so a crashed process cannot block forever", async () => {
     const staleStartedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    db.insert(schema.refreshRuns)
-      .values({ locationId, startedAt: staleStartedAt })
-      .run();
+    await db.insert(schema.refreshRuns).values({ locationId, startedAt: staleStartedAt });
 
-    const acquired = queries.acquireRefreshRun(locationId);
+    const acquired = await queries.acquireRefreshRun(locationId);
 
     expect(acquired).not.toBeNull();
-    const rows = db.select().from(schema.refreshRuns).all();
+    const rows = await db.select().from(schema.refreshRuns);
     const stale = rows.find((row) => row.startedAt === staleStartedAt);
     expect(stale?.completedAt).not.toBeNull();
     expect(stale?.status).toBe("failed");
@@ -108,7 +94,7 @@ describe("refresh run locking", () => {
 });
 
 describe("upsertWeatherCache", () => {
-  it("keeps a single row per location and replaces the payload", () => {
+  it("keeps a single row per location and replaces the payload", async () => {
     const base = {
       locationId,
       normalizedData: "{\"version\":1}",
@@ -119,8 +105,8 @@ describe("upsertWeatherCache", () => {
       updatedAt: "2026-08-23T00:00:00.000Z",
     };
 
-    queries.upsertWeatherCache(base);
-    queries.upsertWeatherCache({
+    await queries.upsertWeatherCache(base);
+    await queries.upsertWeatherCache({
       ...base,
       normalizedData: "{\"version\":2}",
       schemaVersion: 2,
@@ -129,7 +115,7 @@ describe("upsertWeatherCache", () => {
       updatedAt: "2026-08-23T06:00:00.000Z",
     });
 
-    const rows = db.select().from(schema.weatherCache).all();
+    const rows = await db.select().from(schema.weatherCache);
     expect(rows).toHaveLength(1);
     expect(rows[0].schemaVersion).toBe(2);
     expect(rows[0].normalizedData).toContain("\"version\":2");
@@ -137,48 +123,47 @@ describe("upsertWeatherCache", () => {
 });
 
 describe("closeStaleRefreshRuns", () => {
-  it("closes open runs older than the threshold but leaves recent ones open", () => {
+  it("closes open runs older than the threshold but leaves recent ones open", async () => {
     const now = Date.now();
-    const stale = db
+    const [stale] = await db
       .insert(schema.refreshRuns)
       .values({ locationId, startedAt: new Date(now - 60 * 60 * 1000).toISOString() })
-      .returning()
-      .get();
-    const recent = db
+      .returning();
+    const [recent] = await db
       .insert(schema.refreshRuns)
       .values({ locationId: null, startedAt: new Date(now - 60 * 1000).toISOString() })
-      .returning()
-      .get();
+      .returning();
 
-    const closed = queries.closeStaleRefreshRuns(new Date(now - 30 * 60 * 1000).toISOString());
+    const closed = await queries.closeStaleRefreshRuns(
+      new Date(now - 30 * 60 * 1000).toISOString()
+    );
 
     expect(closed).toBe(1);
-    const staleAfter = db.select().from(schema.refreshRuns).all().find((row) => row.id === stale.id)!;
-    const recentAfter = db.select().from(schema.refreshRuns).all().find((row) => row.id === recent.id)!;
+    const rows = await db.select().from(schema.refreshRuns);
+    const staleAfter = rows.find((row) => row.id === stale.id)!;
+    const recentAfter = rows.find((row) => row.id === recent.id)!;
     expect(staleAfter.completedAt).not.toBeNull();
     expect(recentAfter.completedAt).toBeNull();
   });
 });
 
 describe("getHealthSnapshot", () => {
-  it("reports location counts, migration count, and the latest run", () => {
-    db.insert(schema.refreshRuns)
-      .values({
-        locationId,
-        startedAt: new Date().toISOString(),
-        completedAt: new Date().toISOString(),
-        status: "completed",
-      })
-      .run();
+  it("reports location counts, migration count, and the latest run", async () => {
+    await db.insert(schema.refreshRuns).values({
+      locationId,
+      startedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      status: "completed",
+    });
 
-    const snapshot = queries.getHealthSnapshot();
-    const summary = queries.getRefreshRunSummary(
+    const snapshot = await queries.getHealthSnapshot();
+    const summary = await queries.getRefreshRunSummary(
       new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
     );
 
     expect(snapshot.locations).toBe(1);
     expect(snapshot.activeLocations).toBe(1);
-    expect(snapshot.migrations).toBeGreaterThanOrEqual(3);
+    expect(snapshot.migrations).toBeGreaterThanOrEqual(1);
     expect(snapshot.lastRun?.status).toBe("completed");
     expect(summary.total).toBe(1);
     expect(summary.completed).toBe(1);

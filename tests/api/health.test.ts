@@ -26,8 +26,8 @@ const SNAPSHOT = {
 describe("GET /api/health", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(queries.getHealthSnapshot).mockReturnValue(SNAPSHOT as never);
-    vi.mocked(queries.getRefreshRunSummary).mockReturnValue({
+    vi.mocked(queries.getHealthSnapshot).mockResolvedValue(SNAPSHOT as never);
+    vi.mocked(queries.getRefreshRunSummary).mockResolvedValue({
       total: 1,
       completed: 1,
       failed: 0,
@@ -49,7 +49,7 @@ describe("GET /api/health", () => {
   });
 
   it("reports degraded when the latest run failed", async () => {
-    vi.mocked(queries.getHealthSnapshot).mockReturnValue({
+    vi.mocked(queries.getHealthSnapshot).mockResolvedValue({
       ...SNAPSHOT,
       lastRun: { ...SNAPSHOT.lastRun, status: "failed" },
     } as never);
@@ -60,7 +60,7 @@ describe("GET /api/health", () => {
   });
 
   it("returns 503 when the database probe throws", async () => {
-    vi.mocked(queries.getHealthSnapshot).mockImplementation(() => {
+    vi.mocked(queries.getHealthSnapshot).mockImplementation(async () => {
       throw new Error("no such table");
     });
 

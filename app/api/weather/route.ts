@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Activation is owned by routes only; calling it inside getWeather would inflate request_count
-  if (!weatherService.activateLocation(parsed.data.location)) {
+  if (!(await weatherService.activateLocation(parsed.data.location))) {
     return apiError("LOCATION_NOT_FOUND", "Unknown location", 404);
   }
 

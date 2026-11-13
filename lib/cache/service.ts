@@ -73,12 +73,12 @@ async function getWeatherInternal(
   }
 
   // 2. Check SQLite
-  const location = getLocationByKey(locationKey);
+  const location = await getLocationByKey(locationKey);
   if (!location) {
     throw new Error(`Location not found: ${locationKey}`);
   }
 
-  const dbRow = getLatestWeatherCache(location.id);
+  const dbRow = await getLatestWeatherCache(location.id);
   const dbData = dbRow ? parsePayload(dbRow) : null;
 
   if (dbRow && dbData && dbRow.schemaVersion === CURRENT_SCHEMA_VERSION) {
@@ -108,7 +108,7 @@ async function getWeatherInternal(
     throw err;
   }
 
-  const newDbRow = getLatestWeatherCache(location.id);
+  const newDbRow = await getLatestWeatherCache(location.id);
   const newData = newDbRow ? parsePayload(newDbRow) : null;
   if (!newDbRow || !newData || newDbRow.schemaVersion !== CURRENT_SCHEMA_VERSION) {
     if (dbData) {
