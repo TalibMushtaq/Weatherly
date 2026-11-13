@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ApiError, createLocation, getSources, getWeather, searchLocations } from "@/lib/client/api";
+import { clearApiCacheForTests } from "@/lib/client/cache";
 
 const WEATHER = { location: { key: "tokyo-jp" }, schemaVersion: 2 };
 
@@ -11,6 +12,7 @@ describe("client API", () => {
   });
 
   beforeEach(() => {
+    clearApiCacheForTests();
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => WEATHER,
@@ -24,6 +26,13 @@ describe("client API", () => {
       "/api/weather?location=new%20york-us",
       { signal: undefined }
     );
+  });
+
+  it("serves repeated reads from the client cache", async () => {
+    await getWeather("tokyo-jp");
+    await getWeather("tokyo-jp");
+
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("normalizes an error envelope into ApiError", async () => {

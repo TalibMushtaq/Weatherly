@@ -22,7 +22,7 @@ import type { TempUnit, WindUnit } from "@/lib/weather/units";
 import type { TimeFormat } from "@/lib/weather/format";
 import type { WeatherResponse } from "@/lib/weather/contract";
 import type { LocationCandidate } from "@/lib/locations/types";
-import { ApiError, createLocation, getWeather } from "@/lib/client/api";
+import { ApiError, createLocation, getWeather, invalidateWeatherCache } from "@/lib/client/api";
 import { detectDefaultLocation } from "@/lib/client/geolocation";
 
 interface AppStateContextValue {
@@ -192,8 +192,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const reloadWeather = useCallback(() => {
+    if (activeLocationKey) invalidateWeatherCache(activeLocationKey);
     setReloadToken((token) => token + 1);
-  }, []);
+  }, [activeLocationKey]);
 
   useEffect(() => {
     // Reading localStorage is a hydration step, so schedule the state updates
