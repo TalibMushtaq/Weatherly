@@ -30,6 +30,14 @@ describe("cache service", () => {
     schemaVersion: CURRENT_SCHEMA_VERSION,
   };
 
+  it("invalidate clears the memory cache for a location", async () => {
+    weatherMemoryCache.set("weather:tokyo-jp", mockWeather as any);
+
+    invalidate("tokyo-jp");
+
+    expect(weatherMemoryCache.get("weather:tokyo-jp")).toBeUndefined();
+  });
+
   it("memory cache has fresh data -> returns immediately, refresh never called", async () => {
     weatherMemoryCache.set("weather:tokyo-jp", mockWeather as any);
 
@@ -134,6 +142,51 @@ describe("cache service", () => {
 
     expect(result).toEqual(mockWeather);
     expect(collector.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("SQLite row has old schema_version and refresh fails -> serves stale payload", async () => {
+    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+      normalizedData: JSON.stringify(mockWeather),
+      fetchedAt: freshTime,
+      expiresAt: freshTime,
+      schemaVersion: CURRENT_SCHEMA_VERSION - 1,
+    } as any);
+    vi.mocked(collector.refresh).mockRejectedValue(new Error("providers down"));
+
+    const result = await getWeatherWithStatus("tokyo-jp");
+
+    expect(result.weather).toEqual(mockWeather);
+    expect(result.cacheStatus).toBe("stale");
+  });
+
+  it("corrupt JSON plus refresh failure -> does not crash the route", async () => {
+    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+      normalizedData: "{not-json",
+      fetchedAt: freshTime,
+      expiresAt: freshTime,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    } as any);
+    vi.mocked(collector.refresh).mockRejectedValue(new Error("providers down"));
+
+    await expect(getWeather("tokyo-jp")).rejects.toThrow("providers down");
+  });
+
+  it("uses expiresAt rather than fetchedAt for freshness", async () => {
+    vi.mocked(queries.getLocationByKey).mockReturnValue(mockLocation as any);
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    vi.mocked(queries.getLatestWeatherCache).mockReturnValue({
+      normalizedData: JSON.stringify({ ...mockWeather, fetchedAt: staleTime }),
+      fetchedAt: staleTime,
+      expiresAt: future,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    } as any);
+
+    const result = await getWeatherWithStatus("tokyo-jp");
+
+    expect(result.cacheStatus).toBe("fresh");
+    expect(collector.refresh).not.toHaveBeenCalled();
   });
 
   it("Location not found -> throws", async () => {

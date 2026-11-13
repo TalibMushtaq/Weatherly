@@ -29,4 +29,12 @@ describe("toLocationKey", () => {
   it("handles leading/trailing spaces", () => {
     expect(toLocationKey("  London  ", "GB")).toBe("london-gb");
   });
+
+  it("uses the geocoding id when the name has no Latin characters", () => {
+    expect(toLocationKey("東京", "JP", 42)).toBe("loc-42-jp");
+  });
+
+  it("falls back to a stable placeholder when no id is available", () => {
+    expect(toLocationKey("東京", "JP")).toBe("unknown-jp");
+  });
 });

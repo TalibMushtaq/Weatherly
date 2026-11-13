@@ -3,8 +3,6 @@ import { getWeather, getSourceData } from "@/lib/weather/service";
 import { getWeatherWithStatus } from "@/lib/cache/service";
 import * as queries from "@/lib/db/queries";
 import { activateLocation } from "@/lib/locations/service";
-import * as collector from "@/lib/weather/collector";
-import { db } from "@/lib/db/client";
 
 vi.mock("@/lib/cache/service", () => ({
   getWeatherWithStatus: vi.fn(),
@@ -13,31 +11,15 @@ vi.mock("@/lib/cache/service", () => ({
 vi.mock("@/lib/db/queries", () => ({
   getLocationByKey: vi.fn(),
   getLatestWeatherCache: vi.fn(),
+  getProviderSnapshotsSince: vi.fn(),
 }));
 
 vi.mock("@/lib/locations/service", () => ({
   activateLocation: vi.fn(),
 }));
 
-vi.mock("@/lib/weather/collector", () => ({
-  refresh: vi.fn(),
-}));
-
-vi.mock("@/lib/db/client", () => ({
-  db: {
-    select: vi.fn(),
-  },
-}));
-
 function mockSnapshotQuery(rows: any[]) {
-  const chain = {
-    from: vi.fn().mockReturnThis(),
-    where: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
-    all: vi.fn(() => rows),
-  };
-  vi.mocked(db.select).mockReturnValue(chain as any);
+  vi.mocked(queries.getProviderSnapshotsSince).mockReturnValue(rows as any);
 }
 
 describe("weather service", () => {
@@ -274,17 +256,6 @@ describe("weather service", () => {
       const result = getSourceData("tokyo-jp")!;
 
       expect(result.providers[0].rawValues).toBeUndefined();
-    });
-  });
-
-  describe("requestRefresh", () => {
-    it("wraps the collector refresh", async () => {
-      const { requestRefresh } = await import("@/lib/weather/service");
-      vi.mocked(collector.refresh).mockResolvedValue();
-
-      await requestRefresh("tokyo-jp");
-
-      expect(collector.refresh).toHaveBeenCalledWith("tokyo-jp");
     });
   });
 });

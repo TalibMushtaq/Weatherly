@@ -25,7 +25,7 @@ const SAMPLE_PROVIDER: ProviderWeather = {
     uvIndex: 4,
     windSpeed: 4.8,
     windDirectionDegrees: 80,
-    conditionCode: "0",
+    conditionCode: "clear",
     conditionLabel: "Clear sky",
   },
   daily: [
@@ -34,7 +34,7 @@ const SAMPLE_PROVIDER: ProviderWeather = {
       temperatureMax: 22,
       temperatureMin: 14,
       precipitationProbability: 0,
-      conditionCode: "0",
+      conditionCode: "clear",
       conditionLabel: "Clear sky",
       sunrise: "2026-08-23T06:12:00+09:00",
       sunset: "2026-08-23T16:38:00+09:00",
@@ -44,7 +44,8 @@ const SAMPLE_PROVIDER: ProviderWeather = {
       temperatureMax: 20,
       temperatureMin: 12,
       precipitationProbability: 70,
-      conditionCode: "61",
+      // Providers emit canonical Musim codes (getCondition output), not raw provider codes
+      conditionCode: "rain",
       conditionLabel: "Slight rain",
       sunrise: "2026-08-24T06:13:00+09:00",
       sunset: "2026-08-24T16:37:00+09:00",
@@ -77,10 +78,22 @@ describe("normalizeWeather", () => {
     expect(result.current.wind.directionLabel).toBe("E");
   });
 
-  it("maps condition codes to Musim conditions", () => {
+  it("passes provider conditions through without re-mapping", () => {
+    // Regression: normalize used to re-run canonical codes through Number()+getCondition,
+    // turning every non-numeric code (e.g. "partly_cloudy") into the clear fallback
     const result = normalizeWeather(SAMPLE_PROVIDER, LOCATION, 120);
     expect(result.current.condition.code).toBe("clear");
     expect(result.current.condition.label).toBe("Clear sky");
+    expect(result.daily[0].condition.code).toBe("clear");
+    expect(result.daily[1].condition.code).toBe("rain");
+
+    const cloudy = normalizeWeather(
+      { ...SAMPLE_PROVIDER, current: { ...SAMPLE_PROVIDER.current, conditionCode: "partly_cloudy", conditionLabel: "Partly cloudy" } },
+      LOCATION,
+      120
+    );
+    expect(cloudy.current.condition.code).toBe("partly_cloudy");
+    expect(cloudy.current.condition.label).toBe("Partly cloudy");
   });
 
   it("normalizes daily forecast", () => {
@@ -93,9 +106,28 @@ describe("normalizeWeather", () => {
     expect(result.daily[1].precipitationProbability).toBe(70);
   });
 
+  it("preserves missing provider fields as null instead of zero", () => {
+    const result = normalizeWeather(
+      {
+        ...SAMPLE_PROVIDER,
+        current: {
+          ...SAMPLE_PROVIDER.current,
+          visibility: null,
+          precipitationProbability: null,
+          uvIndex: null,
+        },
+      },
+      LOCATION,
+      120
+    );
+    expect(result.current.visibilityKm).toBeNull();
+    expect(result.current.precipitationProbability).toBeNull();
+    expect(result.current.uvIndex).toBeNull();
+  });
+
   it("sets schemaVersion", () => {
     const result = normalizeWeather(SAMPLE_PROVIDER, LOCATION, 120);
-    expect(result.schemaVersion).toBe(1);
+    expect(result.schemaVersion).toBe(2);
   });
 
   it("derives wind direction labels for cardinal directions", () => {

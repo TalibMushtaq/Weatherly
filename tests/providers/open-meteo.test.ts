@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { openMeteoProvider } from "@/lib/providers/open-meteo";
 
 const SAMPLE_RESPONSE = {
+  utc_offset_seconds: 32400, // Asia/Tokyo (UTC+9)
   current: {
     time: "2026-08-23T12:00",
     temperature_2m: 19.1,
@@ -9,10 +10,15 @@ const SAMPLE_RESPONSE = {
     apparent_temperature: 18.2,
     precipitation: 0,
     weather_code: 0,
-    surface_pressure: 1018,
+    pressure_msl: 1018,
     wind_speed_10m: 4.8,
     wind_direction_10m: 80,
     uv_index: 4,
+  },
+  hourly: {
+    time: ["2026-08-23T11:00", "2026-08-23T12:00", "2026-08-23T13:00"],
+    visibility: [8000, 12000, 15000],
+    precipitation_probability: [10, 20, 30],
   },
   daily: {
     time: ["2026-08-23", "2026-08-24", "2026-08-25"],
@@ -54,6 +60,9 @@ describe("openMeteoProvider", () => {
     expect(result.current.windSpeed).toBe(4.8);
     expect(result.current.windDirectionDegrees).toBe(80);
     expect(result.current.uvIndex).toBe(4);
+    // Hourly values are selected for the current hour, not hardcoded.
+    expect(result.current.visibility).toBe(12);
+    expect(result.current.precipitationProbability).toBe(20);
     expect(result.current.conditionCode).toBe("clear");
     expect(result.current.conditionLabel).toBe("Clear sky");
     expect(result.daily).toHaveLength(3);
@@ -61,7 +70,29 @@ describe("openMeteoProvider", () => {
     expect(result.daily[0].temperatureMin).toBe(14);
     expect(result.daily[1].conditionCode).toBe("rain");
     expect(result.daily[2].conditionCode).toBe("thunderstorm");
+    // Local sunrise must be converted with the response's UTC offset, not the
+    // server timezone.
+    expect(result.daily[0].sunrise).toBe("2026-08-22T21:12:00.000Z");
+    expect(result.daily[0].sunset).toBe("2026-08-23T07:38:00.000Z");
     expect(result.fetchedAt).toBeTruthy();
+  });
+
+  it("uses the last hourly slot at or before current.time when there is no exact match", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...SAMPLE_RESPONSE,
+        current: { ...SAMPLE_RESPONSE.current, time: "2026-08-23T12:35" },
+        hourly: {
+          ...SAMPLE_RESPONSE.hourly,
+          precipitation_probability: [10, 20, 30],
+        },
+      }),
+    });
+
+    const result = await openMeteoProvider.getWeather(35.68, 139.69);
+
+    expect(result.current.precipitationProbability).toBe(20);
   });
 
   it("throws on malformed response (caught by Promise.allSettled upstream)", async () => {

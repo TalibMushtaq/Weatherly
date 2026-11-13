@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { celsiusToFahrenheit, fahrenheitToCelsius, kmhToMph, kmToMiles, uvLabel } from './units';
+import { celsiusToFahrenheit, fahrenheitToCelsius, kmhToMph, kmToMiles, uvLabel } from "@/lib/weather/units";
 
 describe('unit conversions', () => {
   it('celsiusToFahrenheit(0) === 32', () => expect(celsiusToFahrenheit(0)).toBe(32));

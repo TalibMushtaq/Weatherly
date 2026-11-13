@@ -14,6 +14,7 @@ const SAMPLE_RESPONSE = {
     wind_kph: 5.0,
     wind_degree: 90,
     uv: 4,
+    last_updated: "2026-08-23 12:00",
     condition: { text: "Clear", icon: "//cdn.weatherapi.com/weather/64x64/day/113.png", code: 1000 },
   },
   forecast: {
@@ -26,6 +27,7 @@ const SAMPLE_RESPONSE = {
           daily_chance_of_rain: 0,
           condition: { text: "Clear", icon: "//cdn.weatherapi.com/weather/64x64/day/113.png", code: 1000 },
         },
+        hour: [{ time: "2026-08-23 12:00", chance_of_rain: 25 }],
         astro: { sunrise: "06:12 AM", sunset: "04:38 PM" },
       },
       {
@@ -78,6 +80,8 @@ describe("weatherApiProvider", () => {
     expect(result.current.windSpeed).toBe(5.0);
     expect(result.current.windDirectionDegrees).toBe(90);
     expect(result.current.uvIndex).toBe(4);
+    // Current probability comes from the hourly slot matching last_updated.
+    expect(result.current.precipitationProbability).toBe(25);
     expect(result.current.conditionCode).toBe("clear");
     expect(result.daily).toHaveLength(3);
     expect(result.daily[0].temperatureMax).toBe(22);
