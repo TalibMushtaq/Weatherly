@@ -9,6 +9,10 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "weather:refresh": "tsx --env-file=.env workers/weather-refresh.ts",
     "weather:cleanup": "tsx --env-file=.env workers/cleanup.ts"
   },
@@ -33,6 +37,10 @@
     "tsx": "^4.23.12",
     "typescript": "^5",
     "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=11"
   },
   "packageManager": "pnpm@11.10.0"
 }

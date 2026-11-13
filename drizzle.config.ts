@@ -5,6 +5,7 @@ export default defineConfig({
   out: "./drizzle",
   dialect: "sqlite",
   dbCredentials: {
-    url: "./data/musim.db",
+    // Keep migrations pointed at the same database the app and workers use.
+    url: process.env.DATABASE_URL ?? "./data/musim.db",
   },
 });
