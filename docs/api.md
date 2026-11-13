@@ -144,13 +144,14 @@ localStorage. GPS requires a secure context (HTTPS or localhost).
 
 ## `GET /api/health`
 
-```
+```json
 {
   "status": "ok",
-  "database": { "status": "ok", "migrations": 3 },
+  "database": { "status": "ok", "migrations": 1 },
   "locations": { "total": 1, "active": 1 },
-  "lastRefreshRun": { "status": "completed", "providersSucceeded": 3, … },
+  "lastRefreshRun": { "status": "completed", "providersSucceeded": 3, "…": "…" },
   "refreshRuns": { "windowHours": 24, "total": 2, "completed": 2, "failed": 0, "avgDurationMs": 1400 },
+  "memoryCache": { "size": 1, "maxSize": 100, "hits": 12, "misses": 2, "evictions": 0, "expirations": 0 },
   "providers": { "open-meteo": true, "openweather": true, "weatherapi": true },
   "latencyMs": 2,
   "timestamp": "…"
@@ -158,4 +159,16 @@ localStorage. GPS requires a secure context (HTTPS or localhost).
 ```
 
 `status` becomes `degraded` when the latest run failed. The endpoint returns
-`503` if SQLite cannot be probed.
+`503` if PostgreSQL cannot be probed.
+
+## `GET /api/cron/refresh`
+
+Protected scheduler endpoint that runs the same refresh worker as
+`pnpm weather:refresh`. Requires `Authorization: Bearer $CRON_SECRET` or
+`x-cron-secret`. Used by Vercel Cron; `maxDuration` is 60s.
+
+## `GET /api/cron/cleanup`
+
+Protected scheduler endpoint for retention/lock cleanup. Same authentication as
+the refresh cron. Runs deactivation, snapshot/run pruning, stale-lock recovery,
+and `ANALYZE`.

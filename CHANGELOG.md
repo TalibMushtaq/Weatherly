@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-11-14] - PostgreSQL/Neon migration, Vercel deployment, beta mode, and caching
+**What changed:**
+- Replaced `better-sqlite3`/local SQLite with PostgreSQL via `pg` and `drizzle-orm/node-postgres`. Added a bounded connection pool (`PG_POOL_MAX`) compatible with Neon's pooled URL and moved every query, transaction, route, worker, and health probe to async Postgres access.
+- Converted the schema to `pg-core` (serial ids, booleans, double precision, cascading foreign keys, partial unique refresh-lock index) and generated a Postgres baseline migration. Retired SQLite migrations are archived under `drizzle/sqlite-legacy/`.
+- Replaced the SQLite integration tests with a PGlite (Postgres-in-WASM) harness, so `pnpm test` runs real Postgres semantics without a local server or touching Neon. **170 tests pass.**
+- Added Vercel deployment support: protected `/api/cron/refresh` and `/api/cron/cleanup` routes, `vercel.json` crons + `sin1` region, `CRON_SECRET` auth, and `docs/deployment.md` covering Neon, environment variables, `musim.dartalib.tech` DNS, migrations, and Hobby cron limits.
+- Added production hardening: `pg` externalized from the server bundle, security headers (nosniff, frame denial, referrer policy, permissions policy, minimal CSP, HSTS), a dependency-free `scripts/migrate.mjs`, Dockerfile/compose updates for external Postgres, and production env examples.
+- Added beta mode (`NEXT_PUBLIC_BETA=true` by default): first-run disclosure modal stored in localStorage, persistent beta badges, `noindex` metadata, and disallow-all `robots.txt`. Setting `NEXT_PUBLIC_BETA=false` removes all three at launch.
+- Added caching: the server LRU now has per-entry TTL, eviction/expiry/hit/miss stats surfaced in `/api/health`; the browser has a typed TTL cache with in-flight request dedupe for weather, sources, search, reverse geocoding, and IP discovery. Explicit retry invalidates the active location's cache.
+- Updated docs, env examples, README, and deployment instructions for the production domain `https://musim.dartalib.tech`.
+**Why:** Vercel cannot persist local SQLite or run the previous worker processes. Neon + Postgres removes the filesystem constraint; cron routes replace long-lived workers; beta disclosure/noindex prevents an unfinished app from being treated as a finished public launch; and memory/browser caches reduce Neon and provider latency.
+**Impact:** `DATABASE_URL` must now be a PostgreSQL connection string; existing SQLite data is not automatically imported. Run `pnpm db:migrate` against Neon before deploying. Migrations are not run by Vercel's build. Beta mode defaults on; set `NEXT_PUBLIC_BETA=false` after launch. Vercel Hobby restricts cron frequency; see `docs/deployment.md`.
+**Follow-ups:** Import legacy SQLite data if needed. Consider a shared edge rate limiter and a queue/batched refresh if location counts outgrow the 60s cron window.
+
 ## [2026-11-13] - GPS/IP default location discovery
 **What changed:**
 - Added `GET /api/locations/reverse?lat&lon&timezone`, which validates coordinates and the IANA timezone and reverse-geocodes through BigDataCloud. It reuses the city's geoname id as a stable key disambiguator.
