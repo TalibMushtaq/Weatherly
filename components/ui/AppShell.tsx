@@ -19,7 +19,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <circle cx="90" cy="55" r="26" fill="var(--rust)"/>
             <path d="M10,138 L48,50 L90,100 L132,50 L150,138 Z" fill="var(--rust)"/>
           </svg>
-          Mūsim
+          Weatherly
           {IS_BETA && <span className="beta-badge">Beta</span>}
         </div>
 

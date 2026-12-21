@@ -1,4 +1,4 @@
-# Mūsim
+# Weatherly
 
 Weather aggregation app: three providers are fetched, normalized, merged, and
 cached in PostgreSQL (Neon), then served through Next.js route handlers. The
@@ -87,8 +87,8 @@ routes from an external scheduler (GitHub Actions, cron-job.org, etc.).
 Run the workers from cron or systemd:
 
 ```cron
-0 */6 * * * cd /path/to/musim && pnpm weather:refresh >> refresh.log 2>&1
-30 3 * * *  cd /path/to/musim && pnpm weather:cleanup >> cleanup.log 2>&1
+0 */6 * * * cd /path/to/Weatherly && pnpm weather:refresh >> refresh.log 2>&1
+30 3 * * *  cd /path/to/Weatherly && pnpm weather:cleanup >> cleanup.log 2>&1
 ```
 
 `docker compose up -d --build` uses `.env.production`; the container applies

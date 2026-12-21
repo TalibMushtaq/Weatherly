@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026-12-21] - Rename app to Weatherly
+**What changed:** Updated the app's visible name in the dashboard, sidebar, settings, beta notice, SVG wordmark, page/share metadata, README, and package name. Renamed the local project folder and GitHub repository to `Weatherly` and updated the README cron paths.
+**Why:** Rename the app from Mūsim to Weatherly.
+**Impact:** User-facing branding and local checkout path change; existing production domain, icon paths, database names, and browser storage keys remain unchanged for compatibility.
+
 ## [2026-11-14] - PostgreSQL/Neon migration, Vercel deployment, beta mode, and caching
 **What changed:**
 - Replaced `better-sqlite3`/local SQLite with PostgreSQL via `pg` and `drizzle-orm/node-postgres`. Added a bounded connection pool (`PG_POOL_MAX`) compatible with Neon's pooled URL and moved every query, transaction, route, worker, and health probe to async Postgres access.

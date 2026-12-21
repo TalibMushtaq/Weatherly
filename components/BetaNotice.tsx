@@ -56,7 +56,7 @@ export function BetaNotice() {
           Public beta
         </div>
 
-        <h2 id="beta-title">Mūsim is still in beta.</h2>
+        <h2 id="beta-title">Weatherly is still in beta.</h2>
         <p id="beta-description">
           Forecasts are live and merged from three independent providers, but
           the design, wording, and features are still evolving.
@@ -72,7 +72,7 @@ export function BetaNotice() {
           Continue to beta
         </button>
 
-        <p className="beta-foot">Thanks for trying Mūsim early.</p>
+        <p className="beta-foot">Thanks for trying Weatherly early.</p>
       </div>
     </div>
   );

@@ -110,7 +110,7 @@ export default function SettingsPage() {
         </div>
 
         <div className="set-panel" style={{ gridColumn: "1 / -1", maxWidth: "440px" }}>
-          <div className="section-label">About Mūsim</div>
+          <div className="section-label">About Weatherly</div>
           <div className="about-row"><span>Version</span><span>0.1.0</span></div>
           <div className="about-row"><span>Environment</span><span>{process.env.NODE_ENV ?? "development"}</span></div>
           <div className="about-row"><span>Design</span><span>Tokyo studio</span></div>

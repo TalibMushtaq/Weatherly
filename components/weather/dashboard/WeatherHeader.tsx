@@ -32,7 +32,7 @@ export function WeatherHeader({ greeting, dateLine, locationLine }: WeatherHeade
       <div className="topbar-brand">
         <Image
           src="/musim-logo-horizontal.svg"
-          alt="Mūsim"
+          alt="Weatherly"
           width={220}
           height={60}
           priority

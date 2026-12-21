@@ -39,12 +39,12 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Mūsim · Weather Forecast",
-    template: "%s · Mūsim",
+    default: "Weatherly · Weather Forecast",
+    template: "%s · Weatherly",
   },
   description:
     "Clean multi-source weather forecasts: current conditions and an 8-day outlook, merged from three independent providers.",
-  applicationName: "Mūsim",
+  applicationName: "Weatherly",
   keywords: ["weather", "forecast", "8-day forecast", "current conditions", "weather dashboard"],
   // Brand logomark doubles as favicon; keeps a single asset for icon surfaces
   icons: {
@@ -52,17 +52,17 @@ export const metadata: Metadata = {
     apple: [{ url: "/musim-logomark.webp" }],
   },
   openGraph: {
-    title: "Mūsim · Weather Forecast",
+    title: "Weatherly · Weather Forecast",
     description:
       "Multi-source weather forecasts: current conditions and an 8-day outlook merged from three independent providers.",
     url: "/",
-    siteName: "Mūsim",
+    siteName: "Weatherly",
     type: "website",
-    images: [{ url: "/musim-logomark.webp", width: 256, height: 256, alt: "Mūsim logomark" }],
+    images: [{ url: "/musim-logomark.webp", width: 256, height: 256, alt: "Weatherly logomark" }],
   },
   twitter: {
     card: "summary",
-    title: "Mūsim · Weather Forecast",
+    title: "Weatherly · Weather Forecast",
     description:
       "Multi-source weather forecasts: current conditions and an 8-day outlook merged from three independent providers.",
   },
